@@ -1,5 +1,5 @@
 from omegaconf import OmegaConf
-from transformers import BertModel, BertTokenizer
+from transformers import BertModel, BertTokenizer, XLNetTokenizer, XLNetModel
 import open_clip
 
 def preprocessing_val_languages_bert(val_annotations):
@@ -27,6 +27,34 @@ def preprocessing_val_languages_bert(val_annotations):
         new_val_annotations[task] = {"text": text, "languages_x": languages_x}
 
     return new_val_annotations
+
+def preprocessing_val_languages_xlnet(val_annotations):
+    import json
+
+    loaded_config = dict()
+    with open('config_path.json', 'r') as f:
+        loaded_config = json.load(f)
+    XLNet_PATH = loaded_config["XLNet_path"]
+
+    tokenizer = XLNetTokenizer.from_pretrained(XLNet_PATH)
+    xlnet = XLNetModel.from_pretrained(XLNet_PATH)
+    new_val_annotations = dict()
+    for task, text in val_annotations.items():
+        text = [task.replace("_"," "), text[0]]
+        tokens_info = tokenizer(text,
+                        padding="max_length",
+                        max_length=16,
+                        truncation=True,
+                        return_tensors="pt"
+                        )
+        languages_x_dict = xlnet(input_ids=tokens_info["input_ids"], attention_mask=tokens_info["attention_mask"])
+        languages_x = languages_x_dict["last_hidden_state"].detach()
+        tokens_mask = tokens_info["attention_mask"]
+        new_val_annotations[task] = {"text": text, "languages_x": languages_x}
+
+    return new_val_annotations
+
+
     
 def preprocessing_val_languages_clip(val_annotations):
     # create text encoder

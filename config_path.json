@@ -1,6 +1,6 @@
 {
-    "CALVIN_dataset_path" : "H:\\CALVIN-data/",
+    "CALVIN_dataset_path" : "D:\\CALVIN-data/",
     "BERT_path": "G:\\Master_Project/model/bert-base-uncased/",
-    "dataset_wo_image_path" : "G:\\Master_Project/RoboBERT/dataset_wo_image/",
+    "dataset_wo_image_path" : "G:\\Master_Project/Robot/dataset_wo_image/",
     "XLNet_path": "G:\\Master_Project/model/xlnet-base-cased/"
 }

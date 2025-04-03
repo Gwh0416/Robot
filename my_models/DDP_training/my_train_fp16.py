@@ -1,3 +1,5 @@
+from tensorboardX import SummaryWriter
+
 from diffusion_modules import ConditionalUnet1D
 from torch import nn
 import open_clip
@@ -183,8 +185,8 @@ def train(args):
 
     dataloader = torch.utils.data.DataLoader(
         dataset,
-        batch_size=32,
-        num_workers=4,
+        batch_size=64,
+        num_workers=10,
         shuffle=False,
         # accelerate cpu-gpu transfer
         pin_memory=True,
@@ -210,7 +212,11 @@ def train(args):
     # _ = ema.to(device)
 
     # if rank == 0:
-    # log_tag = datetime.strftime(datetime.now(), '%Y-%m-%d-%H-%M-%S')
+    log_tag = datetime.strftime(datetime.now(), '%Y-%m-%d-%H-%M-%S')
+    if training_mode == "first":
+        writer = SummaryWriter(log_dir="./log/" + log_tag + "_first")
+    elif training_mode == "second":
+        writer = SummaryWriter(log_dir="./log/" + log_tag + "_second")
     # writer = SummaryWriter(log_dir="./log/" + log_tag)
 
     global_step = 0
@@ -276,14 +282,15 @@ def train(args):
                     tepoch.set_postfix(loss=loss_cpu)
 
                     # if rank == 0:
-                    # writer.add_scalar(tag="actor_loss_step", scalar_value=loss_cpu, global_step=global_step)
+                    writer.add_scalar(tag="actor_loss_step", scalar_value=loss_cpu, global_step=global_step)
 
                     global_step += 1
+                writer.add_scalar(tag = "epoch_loss", scalar_value=sum(epoch_loss)/len(epoch_loss), global_step=global_step)
 
                 # writer.add_scalar(tag="stat_loss_step", scalar_value=task_state_loss_v, global_step=global_step)
             tglobal.set_postfix(loss=np.mean(epoch_loss))
             # if rank == 0:
-            fabric.save(f"./ckpt/model-{epoch_idx}-{training_mode}-{dataset_name}.pt",
+            fabric.save(f"./ckpt/model-{epoch_idx}-{training_mode}-{dataset_name}-xlnet.pt",
                 {'model_state_dict': model.state_dict(),
                        'optimizer_state_dict': optimizer.state_dict(),
                        'epoch': epoch_idx})

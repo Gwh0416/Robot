@@ -7,6 +7,7 @@ from torch.utils.data import Dataset
 import configargparse
 from torch.utils.data import DataLoader
 from transformers import BertModel, BertTokenizer
+from transformers import XLNetModel, XLNetTokenizer
 import cv2 as cv
 import random
 import torchvision.transforms as transforms
@@ -40,8 +41,9 @@ class CalvinDataset(Dataset):
         
         dataset_path = loaded_config["CALVIN_dataset_path"]
         dataset_wo_image_path = loaded_config["dataset_wo_image_path"]
-        BERT_PATH = loaded_config["BERT_path"]
-        
+        # BERT_PATH = loaded_config["BERT_path"]
+        XLNet_PATH = loaded_config["XLNet_path"]
+
         dataset_path = dataset_path + "task_" + dataset_name
         print("using dataset in path:", dataset_path)
 
@@ -53,7 +55,9 @@ class CalvinDataset(Dataset):
             self.language_tokens = 16
         else:
             raise("Only support 'first' and 'second' training modes!")
-        
+
+        assert self.language_tokens <= 512, "XLNet最大支持512 tokens"
+
         tag = "training" if is_train else "validation"
         self.file_prefix = f"{dataset_path}/{tag}"
 
@@ -143,23 +147,27 @@ class CalvinDataset(Dataset):
                     self.samples_lookup.append(sample_info)
                     selected_tasks_samples[task_name] += 1
 
-        tokenizer = BertTokenizer.from_pretrained(BERT_PATH)
-        bert = BertModel.from_pretrained(BERT_PATH)
+        # tokenizer = BertTokenizer.from_pretrained(BERT_PATH)
+        # bert = BertModel.from_pretrained(BERT_PATH)
+        tokenizer = XLNetTokenizer.from_pretrained(XLNet_PATH)
+        xlnet = XLNetModel.from_pretrained(XLNet_PATH)
 
         self.task_languages_x_dict = dict()
         self.task_mask_dict = dict()
 
         for task, languages_set in task_languages_dict.items():
             languages_list = list(languages_set)
+            # languages_list = [f"<cls>{text}<sep>" for text in languages_list]
             task_languages_dict[task] = languages_list
             tokens_info = tokenizer(languages_list,
                             padding="max_length",
                             max_length=self.language_tokens,
                             truncation=True,
+                            add_special_tokens=True,
                             return_tensors="pt"
                             )
-            languages_x_dict = bert(input_ids=tokens_info["input_ids"], attention_mask=tokens_info["attention_mask"]) 
-            languages_x = languages_x_dict["last_hidden_state"].detach()
+            languages_x_dict = xlnet(input_ids=tokens_info["input_ids"], attention_mask=tokens_info["attention_mask"], output_hidden_states=True)
+            languages_x = languages_x_dict.last_hidden_state.detach()
             tokens_mask = tokens_info["attention_mask"]
             self.task_languages_x_dict[task] = {"languages_num": languages_x.shape[0]-1, "languages_x": languages_x}
             self.task_mask_dict[task] = tokens_mask
