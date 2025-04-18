@@ -1,4 +1,8 @@
 import sys
+
+from torchvision import transforms
+from transformers import SwinModel
+
 sys.path.append("./my_models/DDP_training")
 from calvin_agent.models.calvin_base_model import CalvinBaseModel
 import torch
@@ -14,6 +18,30 @@ from torch import nn
 import queue
 import copy
 from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
+
+
+class SwinWrapper(nn.Module):
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+        self.output_tokens = True
+        self.proj = None
+
+    def forward(self, x):
+        # 输入 x 的 shape 应为 [B, 3, 224, 224]
+        outputs = self.model(x)
+        # 选取最后一层特征，假设输出的 last_hidden_state shape 为 [B, N, C]
+        # 若实际返回的是 feature maps，需要将其 reshape 为 [B, H*W, C]
+        if hasattr(outputs, "last_hidden_state"):
+            tokens = outputs.last_hidden_state  # [B, N, C]
+        else:
+            # 假设 outputs 是一个列表，取最后一个特征图并 reshape
+            feat = outputs[-1]  # [B, C, H, W]
+            B, C, H, W = feat.shape
+            tokens = feat.view(B, C, H * W).permute(0, 2, 1)
+        # 返回一个元组，索引 [1] 为 tokens，与原来 open_clip 保持一致
+        return None, tokens
+
 
 class GPTAgent(CalvinBaseModel):
     def __init__(self, checkpoint, speed_factor):
@@ -46,6 +74,19 @@ class GPTAgent(CalvinBaseModel):
             clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/open_clip_pytorch_model.bin"
         )
         vision_encoder = clip_encoder.visual
+
+
+        # model = SwinModel.from_pretrained("G:\Master_Project\model\swin-tiny-patch4-window7-224")
+        # # model = timm.create_model('swin_tiny_patch4_window7_224', pretrained=True,
+        # #                           pretrained_cfg_overlay=dict(file='G:/Master_Project/model/swinv2-tiny-patch4-window16-256/pytorch_model.bin'))
+        # vision_encoder = SwinWrapper(model)
+        # image_processor = transforms.Compose([
+        #     transforms.Resize(224),
+        #     transforms.CenterCrop((224, 224)),
+        #     transforms.ToTensor(),
+        #     transforms.Normalize(mean=[0.485, 0.456, 0.406],
+        #                          std=[0.229, 0.224, 0.225]),
+        # ])
         self.image_processor = image_processor
 
         modality_fusioner = ModalityFusioner(vision_encoder=vision_encoder, num_history=obs_horizon)

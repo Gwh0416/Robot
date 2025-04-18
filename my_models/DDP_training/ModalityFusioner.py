@@ -211,29 +211,34 @@ class DiffusionActionModel(nn.Module):
 if __name__ == "__main__":
     num_history = 10
     clip_vision_encoder_path: str = "ViT-B-32"
-    clip_vision_encoder_pretrained: str = "openai"
-    vision_encoder, _, image_processor = open_clip.create_model_and_transforms(
-        clip_vision_encoder_path, pretrained=clip_vision_encoder_pretrained
-    )
+    # clip_vision_encoder_pretrained: str = "openai"
+    # clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
+    #     clip_vision_encoder_path, pretrained=clip_vision_encoder_pretrained
+    # )
+    clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
+        clip_vision_encoder_path, pretrained="./clip_ckpt/open_clip_pytorch_model.bin")
+    vision_encoder = clip_encoder.visual
 
     resume_training = False
     
-    model = PolicyDecoder(                 
-        num_history=num_history,
-        vision_encoder=vision_encoder
-    )
-    #model.requires_grad_(False)
-    model.eval()
-    rgb_static = torch.rand(7,num_history,3,224,224)
-    rgb_static[1,:4] = rgb_static[0,:4]
-    
-    rgb_gripper = torch.rand(7,num_history,3,224,224)
-    rgb_gripper[1] = rgb_gripper[0]
-    language_x = torch.rand(7,10,768)
-    language_x[1:] = language_x[0]
-    action, _ = model(rgb_static,rgb_gripper,language_x)
-
-    print(action[1] - action[0])
+    # model = PolicyDecoder(
+    #     num_history=num_history,
+    #     vision_encoder=vision_encoder
+    # )
+    # #model.requires_grad_(False)
+    # model.eval()
+    # rgb_static = torch.rand(7,num_history,3,224,224)
+    # rgb_static[1,:4] = rgb_static[0,:4]
+    #
+    # rgb_gripper = torch.rand(7,num_history,3,224,224)
+    # rgb_gripper[1] = rgb_gripper[0]
+    # language_x = torch.rand(7,10,768)
+    # language_x[1:] = language_x[0]
+    # action, _ = model(rgb_static,rgb_gripper,language_x)
+    #
+    # print(action[1] - action[0])
+    print(vision_encoder)
+    print(image_processor)
 
     
 

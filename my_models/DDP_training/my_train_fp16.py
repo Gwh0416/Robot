@@ -1,3 +1,6 @@
+from tensorboardX import SummaryWriter
+from transformers import AutoImageProcessor, SwinModel
+
 from diffusion_modules import ConditionalUnet1D
 from torch import nn
 import open_clip
@@ -9,13 +12,13 @@ import torch
 torch.set_float32_matmul_precision('medium')
 import gc
 import psutil
-from data_enhence import my_mixup
-from data_random import CalvinDataset
-from pretrain_data_random import PretrainCalvinDataset
+from calvin_data.data_enhence import my_mixup
+from calvin_data.data_random import CalvinDataset
+# from pretrain_data_random import PretrainCalvinDataset
 from ModalityFusioner import ModalityFusioner, LanguageConnecter, DiffusionActionModel
 import numpy as np
 from my_utils import get_parameter_number, remove_prefix
-
+from torchvision import transforms
 import time
 from torch.nn.parallel import DistributedDataParallel as DDP
 import torch.distributed as dist
@@ -30,6 +33,29 @@ from lightning.fabric import Fabric
 fabric = Fabric(accelerator="cuda", precision="16-mixed")
 fabric.seed_everything(416)
 
+
+class SwinWrapper(nn.Module):
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+        self.output_tokens = True
+        self.proj = None
+
+    def forward(self, x):
+        # 输入 x 的 shape 应为 [B, 3, 224, 224]
+        outputs = self.model(x)
+        # 选取最后一层特征，假设输出的 last_hidden_state shape 为 [B, N, C]
+        # 若实际返回的是 feature maps，需要将其 reshape 为 [B, H*W, C]
+        if hasattr(outputs, "last_hidden_state"):
+            tokens = outputs.last_hidden_state  # [B, N, C]
+        else:
+            # 假设 outputs 是一个列表，取最后一个特征图并 reshape
+            feat = outputs[-1]  # [B, C, H, W]
+            B, C, H, W = feat.shape
+            tokens = feat.view(B, C, H * W).permute(0, 2, 1)
+        # 返回一个元组，索引 [1] 为 tokens，与原来 open_clip 保持一致
+        return None, tokens
+
 def train(args):
     print("it is DDP training")
     # setup(rank, args.world_size)
@@ -43,6 +69,20 @@ def train(args):
     clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
         clip_vision_encoder_path, pretrained="./clip_ckpt/open_clip_pytorch_model.bin")
     vision_encoder = clip_encoder.visual
+    # print(vision_encoder)
+    # print(image_processor)
+    # image_processor = AutoImageProcessor.from_pretrained("G:\Master_Project\model\swin-tiny-patch4-window7-224")
+    # model = SwinModel.from_pretrained("G:\Master_Project\model\swin-tiny-patch4-window7-224")
+    # # model = timm.create_model('swin_tiny_patch4_window7_224', pretrained=True,
+    # #                           pretrained_cfg_overlay=dict(file='G:/Master_Project/model/swinv2-tiny-patch4-window16-256/pytorch_model.bin'))
+    # vision_encoder = SwinWrapper(model)
+    # image_processor = transforms.Compose([
+    #     transforms.Resize(224),
+    #     transforms.CenterCrop((224, 224)),
+    #     transforms.ToTensor(),
+    #     transforms.Normalize(mean=[0.485, 0.456, 0.406],
+    #                          std=[0.229, 0.224, 0.225]),
+    # ])
 
     pred_horizon = 16
     obs_horizon = 2
@@ -99,6 +139,13 @@ def train(args):
             model.requires_grad_(True)
             model.nets["modality_fusioner"].vision_encoder.requires_grad_(False)
             model.nets["modality_fusioner"].vision_encoder.transformer.resblocks[11].requires_grad_(True)
+            # # 冻结整个 Swin 模型
+            # model.nets["modality_fusioner"].vision_encoder.model.requires_grad_(False)
+            #
+            # # 解冻最后一个 stage 中的最后一个 block
+            # for param in model.nets["modality_fusioner"].vision_encoder.model.encoder.layers[-1].blocks[
+            #     -1].parameters():
+            #     param.requires_grad = True
             print(get_parameter_number(model))
 
     elif training_mode == "second":
@@ -170,21 +217,21 @@ def train(args):
             training_mode=training_mode
         )
 
-    if training_mode == "pretrain":
-        dataset = PretrainCalvinDataset(
-            dataset_path=f"/home/wibot/Data/SC/{dataset_name}",
-            image_processor=image_processor,
-            obs_horizon=obs_horizon,
-            pred_horizon=pred_horizon,
-        )
+    # if training_mode == "pretrain":
+    #     dataset = PretrainCalvinDataset(
+    #         dataset_path=f"/home/wibot/Data/SC/{dataset_name}",
+    #         image_processor=image_processor,
+    #         obs_horizon=obs_horizon,
+    #         pred_horizon=pred_horizon,
+    #     )
     # dataset = torch.utils.data.Subset(dataset, range(100))
 
     # calvin_sampler = torch.utils.data.distributed.DistributedSampler(dataset)
 
     dataloader = torch.utils.data.DataLoader(
         dataset,
-        batch_size=32,
-        num_workers=4,
+        batch_size=args.batch_size,
+        num_workers=args.num_workers,
         shuffle=False,
         # accelerate cpu-gpu transfer
         pin_memory=True,
@@ -210,8 +257,11 @@ def train(args):
     # _ = ema.to(device)
 
     # if rank == 0:
-    # log_tag = datetime.strftime(datetime.now(), '%Y-%m-%d-%H-%M-%S')
-    # writer = SummaryWriter(log_dir="./log/" + log_tag)
+    log_tag = datetime.strftime(datetime.now(), '%Y-%m-%d-%H-%M-%S')
+    if training_mode == "first" :
+        writer = SummaryWriter(log_dir="./log/first-" + log_tag)
+    else:
+        writer = SummaryWriter(log_dir="./log/second-" + log_tag)
 
     global_step = 0
     seed_bias = 0
@@ -276,32 +326,37 @@ def train(args):
                     tepoch.set_postfix(loss=loss_cpu)
 
                     # if rank == 0:
-                    # writer.add_scalar(tag="actor_loss_step", scalar_value=loss_cpu, global_step=global_step)
+                    # writer.add_scalar(tag="batch_loss_step", scalar_value=loss_cpu, global_step=global_step)
 
-                    global_step += 1
+                    # global_step += 1
+            writer.add_scalar(tag="epoch_loss", scalar_value=sum(epoch_loss)/len(epoch_loss), global_step=epoch_idx)
 
                 # writer.add_scalar(tag="stat_loss_step", scalar_value=task_state_loss_v, global_step=global_step)
             tglobal.set_postfix(loss=np.mean(epoch_loss))
             # if rank == 0:
-            fabric.save(f"./ckpt/model-{epoch_idx}-{training_mode}-{dataset_name}.pt",
+            fabric.save(f"./ckpt/model-{epoch_idx}-{training_mode}-{dataset_name}-low.pt",
                 {'model_state_dict': model.state_dict(),
-                       'optimizer_state_dict': optimizer.state_dict(),
+                       'optimizer_statedict': optimizer.state_dict(),
                        'epoch': epoch_idx})
             print("saving complete!")
 
     # dist.destroy_process_group()
 
-
 if __name__ == "__main__":
+
     parser = argparse.ArgumentParser(description='configurating the extraction specifications')
     parser.add_argument('--world_size', type=int, default=1,
                         help="the number of GPUs in DDP training, assuming there are two GPUs")
-    parser.add_argument('--training_mode', type=str, default="first",
+    parser.add_argument('--training_mode', type=str, default="second",
                         help="the training stage string, only support 'first' and 'second'")
     parser.add_argument('--dataset_name', type=str, default="ABC_D")
-    parser.add_argument('--checkpoint', type=str, default="./ckpt/model-9-first-ABC_D.pt",
+    # parser.add_argument('--checkpoint', type=str, default="./ckpt/model-9-first-ABC_D.pt",
+    #                     help="the checkpoint path for second stage training")
+    parser.add_argument('--checkpoint', type=str, default=None,
                         help="the checkpoint path for second stage training")
     parser.add_argument("--continue_ckpt",type=str, default=None)
+    parser.add_argument("--batch_size",type=int, default=16)
+    parser.add_argument("--num_workers",type=int, default=6)
     args = parser.parse_args()
     # torch.multiprocessing.spawn(train, args=(args,), nprocs=args.world_size, join=True)
     train(args=args)
