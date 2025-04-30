@@ -60,6 +60,8 @@ class GPTAgent(CalvinBaseModel):
         self.action_horizon = action_horizon
         self.pred_horizon = pred_horizon
         self.speed_factor = speed_factor
+        self.device = torch.device("cuda", 0)
+        torch.cuda.set_device(self.device)
 
         # create network object
         noise_pred_net = ConditionalUnet1D(
@@ -69,11 +71,33 @@ class GPTAgent(CalvinBaseModel):
 
         # create vision encoder
         clip_vision_encoder_path: str = "ViT-B-32"
-        clip_vision_encoder_pretrained: str = "openai"
-        clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
-            clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/open_clip_pytorch_model.bin"
+        clip_model, _, image_processor = open_clip.create_model_and_transforms(
+            clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/ViT-B-32/open_clip_pytorch_model.bin"
         )
-        vision_encoder = clip_encoder.visual
+        vision_encoder = clip_model.visual
+        self.clip_model = clip_model.to(self.device)
+
+
+        clip_model_l_14, _, _ = open_clip.create_model_and_transforms(
+            "ViT-L-14", pretrained="./my_models/DDP_training/clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
+        )
+        self.clip_model_l_14 = clip_model_l_14.to(self.device)
+        self.clip_tokenizer = open_clip.get_tokenizer("ViT-L-14")
+
+
+        # clip_vision_encoder_path: str = "ViT-L-14"
+        #
+        # clip_model, _, image_processor = open_clip.create_model_and_transforms(
+        #     clip_vision_encoder_path,
+        #     pretrained = "./clip_ckpt/clip-ViT-L-14/0_CLIPModel/pytorch_model.bin"
+        # )
+        # self.clip_model = clip_model.eval()  # 文本 encoder 不更新
+        # # 2) 拿图像预处理器（外面传进来的会覆盖这里）
+        # self.image_processor = image_processor
+        # # 3) 拿 CLIP 的文本 tokenizer
+        # self.clip_tokenizer = open_clip.get_tokenizer(clip_vision_encoder_path)
+
+
 
 
         # model = SwinModel.from_pretrained("G:\Master_Project\model\swin-tiny-patch4-window7-224")
@@ -103,9 +127,7 @@ class GPTAgent(CalvinBaseModel):
         print(msg)
         self.actor = self.actor.eval()
         #torch.cuda.set_device(0)
-        
-        self.device = torch.device("cuda", 0)
-        torch.cuda.set_device(self.device)
+
         self.actor.cuda()
         
         self.history = dict()
@@ -154,8 +176,12 @@ class GPTAgent(CalvinBaseModel):
                 self.rgb_grippers[0][i] = temp
                 self.rgb_gripper_queue.put(temp)
 
-            language_x = self.val_annotations[language]["languages_x"][1].unsqueeze(0).to(self.device)
-            language_x = self.actor['language_connecter'](language_x)
+            # language_x = self.val_annotations[language]["languages_x"][1].unsqueeze(0).to(self.device)
+            # language_x = self.actor['language_connecter'](language_x)
+            # —— 动态用 CLIP tokenizer + text encoder ——
+            tokens = self.clip_tokenizer([language]).to(self.device)
+            text_feat = self.clip_model_l_14.encode_text(tokens)
+            language_x = self.actor['language_connecter'](text_feat)
             obs_cond = self.actor['modality_fusioner'](
                         self.rgb_statics, self.rgb_grippers, language_x
                     )

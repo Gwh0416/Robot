@@ -39,10 +39,22 @@ class CalvinDataset(Dataset):
         loaded_config = dict()
         with open("../../config_path.json", "r") as f:
             loaded_config = json.load(f)
+
+        clip_vision_encoder_path: str = "ViT-L-14"
+
+        clip_model, _, image_processor = open_clip.create_model_and_transforms(
+            clip_vision_encoder_path,
+            pretrained = "./clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
+        )
+        self.clip_model = clip_model.eval()  # 文本 encoder 不更新
+        # 2) 拿图像预处理器（外面传进来的会覆盖这里）
+        self.image_processor = image_processor
+        # 3) 拿 CLIP 的文本 tokenizer
+        self.clip_tokenizer = open_clip.get_tokenizer(clip_vision_encoder_path)
         
         dataset_path = loaded_config["CALVIN_dataset_path"]
         dataset_wo_image_path = loaded_config["dataset_wo_image_path"]
-        BERT_PATH = loaded_config["BERT_path"]
+        # BERT_PATH = loaded_config["BERT_path"]
         
         dataset_path = dataset_path + "task_" + dataset_name
         print("using dataset in path:", dataset_path)
@@ -145,8 +157,8 @@ class CalvinDataset(Dataset):
                     self.samples_lookup.append(sample_info)
                     selected_tasks_samples[task_name] += 1
 
-        tokenizer = BertTokenizer.from_pretrained(BERT_PATH)
-        bert = BertModel.from_pretrained(BERT_PATH)
+        # tokenizer = BertTokenizer.from_pretrained(BERT_PATH)
+        # bert = BertModel.from_pretrained(BERT_PATH)
 
         self.task_languages_x_dict = dict()
         self.task_mask_dict = dict()
@@ -154,17 +166,39 @@ class CalvinDataset(Dataset):
         for task, languages_set in task_languages_dict.items():
             languages_list = list(languages_set)
             task_languages_dict[task] = languages_list
-            tokens_info = tokenizer(languages_list,
-                            padding="max_length",
-                            max_length=self.language_tokens,
-                            truncation=True,
-                            return_tensors="pt"
-                            )
-            languages_x_dict = bert(input_ids=tokens_info["input_ids"], attention_mask=tokens_info["attention_mask"]) 
-            languages_x = languages_x_dict["last_hidden_state"].detach()
-            tokens_mask = tokens_info["attention_mask"]
-            self.task_languages_x_dict[task] = {"languages_num": languages_x.shape[0]-1, "languages_x": languages_x}
-            self.task_mask_dict[task] = tokens_mask
+            # tokens_info = tokenizer(languages_list,
+            #                 padding="max_length",
+            #                 max_length=self.language_tokens,
+            #                 truncation=True,
+            #                 return_tensors="pt"
+            #                 )
+            token_ids_list = []
+            for txt in languages_list:
+                tok = self.clip_tokenizer(txt)  # tok.shape == [1, 77]
+                tok = tok.squeeze(0)  # now tok.shape == [77]
+                token_ids_list.append(tok)
+            # 把所有 [77] 堆成 [N, 77]
+            tokens = torch.stack(token_ids_list, dim=0)
+            # tokens = self.clip_tokenizer(
+            #     languages_list,
+            #     padding='max_length',
+            #     max_length=77,         # CLIP 默认 context length 是 77
+            #     truncation=True,
+            #     return_tensors='pt'
+            # )
+            with torch.no_grad():
+                # text_feats = self.clip_model.encode_text(tokens['input_ids'], tokens['attention_mask'])
+                text_feats = self.clip_model.encode_text(tokens)
+                # text_feats shape = [num_texts, embedding_dim]
+
+            # 存下来供 __getitem__ 随机采样
+            self.task_languages_x_dict[task] = text_feats       # torch.Tensor
+            # self.task_mask_dict[task] = tokens['attention_mask']
+            # languages_x_dict = bert(input_ids=tokens_info["input_ids"], attention_mask=tokens_info["attention_mask"])
+            # languages_x = languages_x_dict["last_hidden_state"].detach()
+            # tokens_mask = tokens_info["attention_mask"]
+            # self.task_languages_x_dict[task] = {"languages_num": languages_x.shape[0]-1, "languages_x": languages_x}
+            # self.task_mask_dict[task] = tokens_mask
 
         print("the natural languages of each task are: ", task_languages_dict)
         
@@ -221,9 +255,15 @@ class CalvinDataset(Dataset):
         pred_end_idx = sample_info["pred_end_idx"]
 
         task = self.anns["language"]["task"][task_id]
-        max_language_idx = self.task_languages_x_dict[task]["languages_num"]
-        sampled_language_idx = random.randint(0, max_language_idx)
-        language_x = self.task_languages_x_dict[task]["languages_x"][sampled_language_idx]
+        # max_language_idx = self.task_languages_x_dict[task]["languages_num"]
+        # sampled_language_idx = random.randint(0, max_language_idx)
+        # 从 [N, D] 的张量里随机抽一行
+
+        langs = self.task_languages_x_dict[task]  # [N, D]
+        idx = random.randrange(langs.size(0))
+        language_x = langs[idx]  # [D]
+
+        # language_x = self.task_languages_x_dict[task]["languages_x"][sampled_language_idx]
 
         # get the observation and action in this timespan, the time before the sequence starting will be filled with 0
         vs_height = 224; vs_width = 224; vs_channel = 3

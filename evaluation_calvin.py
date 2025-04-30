@@ -27,7 +27,7 @@ import os
 
 EP_LEN = 360 #360
 
-NUM_SEQUENCES = 200
+NUM_SEQUENCES = 1000
 
 observation_sapce = {'rgb_obs': ['rgb_static', 'rgb_gripper'], 'depth_obs': [], 'state_obs': ['robot_obs'],
                      'actions': ['rel_actions'], 'language': ['language']}
@@ -58,7 +58,7 @@ def evaluate_policy(model, env, calvin_conf_path):
     task_oracle = hydra.utils.instantiate(task_cfg)
 
     val_annotations = OmegaConf.load(conf_dir / "annotations/new_playtable_validation.yaml")
-    val_annotations = preprocessing_val_languages_bert(val_annotations)
+    val_annotations = preprocessing_val_languages_clip(val_annotations)
     model.val_annotations = val_annotations
 
     eval_sequences = get_sequences(NUM_SEQUENCES, 4)
@@ -135,7 +135,7 @@ def rollout(env, model, task_oracle, subtask, val_annotations):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='configurating the extraction specifications')
     parser.add_argument('--ckpt_path', type=str,
-                        default="G:\\Master_Project\\Robot\\my_models/DDP_training/ckpt/model-9-second-ABC_D-SwinT.pt")
+                        default="G:\\Master_Project\\Robot\\my_models/DDP_training/ckpt/model-13-second-ABC_D-spm-400k.pt")
     parser.add_argument('--speed_factor', type=float, default=1.0)
     args = parser.parse_args()
 

@@ -1,4 +1,6 @@
+from matplotlib import pyplot as plt
 from tensorboardX import SummaryWriter
+from torch.utils.data import Dataset, DataLoader
 from transformers import AutoImageProcessor, SwinModel
 
 from diffusion_modules import ConditionalUnet1D
@@ -56,6 +58,20 @@ class SwinWrapper(nn.Module):
         # 返回一个元组，索引 [1] 为 tokens，与原来 open_clip 保持一致
         return None, tokens
 
+class ActionOnlyDataset(Dataset):
+    def __init__(self, full_ds):
+        self.ds = full_ds
+
+    def __len__(self):
+        return len(self.ds)
+
+    def __getitem__(self, idx):
+        # 只取 rel_actions，不动其它
+        _, _, _, _, action_space = self.ds[idx]
+        # 保证是 CPU Tensor
+        return action_space['rel_actions']
+
+
 def train(args):
     print("it is DDP training")
     # setup(rank, args.world_size)
@@ -67,7 +83,7 @@ def train(args):
     #     clip_vision_encoder_path, pretrained=clip_vision_encoder_pretrained
     # )
     clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
-        clip_vision_encoder_path, pretrained="./clip_ckpt/open_clip_pytorch_model.bin")
+        clip_vision_encoder_path, pretrained="./clip_ckpt/ViT-B-32/open_clip_pytorch_model.bin")
     vision_encoder = clip_encoder.visual
     # print(vision_encoder)
     # print(image_processor)
@@ -117,15 +133,23 @@ def train(args):
 
     elif training_mode == "first":
         print("training on the first stage")
-        num_epochs = 10
+        num_epochs = 20
         with fabric.init_module():
+            # model = DiffusionActionModel(
+            #     vision_encoder=vision_encoder,
+            #     pred_horizon=16,
+            #     obs_horizon=2,
+            #     obs_dim=768,
+            #     action_dim=7,
+            #     have_connector=False
+            # )
             model = DiffusionActionModel(
-                vision_encoder=vision_encoder,
-                pred_horizon=16,
-                obs_horizon=2,
-                obs_dim=768,
-                action_dim=7,
-                have_connector=False
+                    vision_encoder = vision_encoder,
+                pred_horizon = pred_horizon,
+                obs_horizon = obs_horizon,
+                obs_dim = obs_dim,
+                action_dim = action_dim,
+                have_connector = False
             )
             # model = torch.compile(model)
 
@@ -153,17 +177,25 @@ def train(args):
         if dataset_name == "ABCD_D":
             num_epochs = 5
         if dataset_name == "ABC_D":
-            num_epochs = 15
+            num_epochs = 20
         if dataset_name == "D_D":
             num_epochs = 5
         with fabric.init_module():
+            # model = DiffusionActionModel(
+            #     vision_encoder=vision_encoder,
+            #     pred_horizon=16,
+            #     obs_horizon=2,
+            #     obs_dim=768,
+            #     action_dim=7,
+            #     have_connector=True
+            # )
             model = DiffusionActionModel(
-                vision_encoder=vision_encoder,
-                pred_horizon=16,
-                obs_horizon=2,
-                obs_dim=768,
-                action_dim=7,
-                have_connector=True
+                vision_encoder = vision_encoder,
+                pred_horizon = pred_horizon,
+                obs_horizon = obs_horizon,
+                obs_dim = obs_dim,
+                action_dim = action_dim,
+                have_connector = True
             )
             if args.continue_ckpt is not None:
                 print("loading checkpoint...")
@@ -334,7 +366,7 @@ def train(args):
                 # writer.add_scalar(tag="stat_loss_step", scalar_value=task_state_loss_v, global_step=global_step)
             tglobal.set_postfix(loss=np.mean(epoch_loss))
             # if rank == 0:
-            fabric.save(f"./ckpt/model-{epoch_idx}-{training_mode}-{dataset_name}-low.pt",
+            fabric.save(f"./ckpt/model-{epoch_idx}-{training_mode}-{dataset_name}.pt",
                 {'model_state_dict': model.state_dict(),
                        'optimizer_statedict': optimizer.state_dict(),
                        'epoch': epoch_idx})
