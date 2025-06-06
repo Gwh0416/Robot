@@ -14,6 +14,7 @@ import open_clip
 from PIL import Image
 from ModalityFusioner import ModalityFusioner, LanguageConnecter
 from diffusion_modules import ConditionalUnet1D
+# from AdaGN_Attention import ConditionalUnet1D
 from torch import nn
 import queue
 import copy
@@ -70,9 +71,9 @@ class GPTAgent(CalvinBaseModel):
         )
 
         # create vision encoder
-        clip_vision_encoder_path: str = "ViT-B-32"
+        clip_vision_encoder_path: str = "ViT-B-16"
         clip_model, _, image_processor = open_clip.create_model_and_transforms(
-            clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/ViT-B-32/open_clip_pytorch_model.bin"
+            clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin"
         )
         vision_encoder = clip_model.visual
         self.clip_model = clip_model.to(self.device)

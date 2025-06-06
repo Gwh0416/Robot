@@ -12,8 +12,8 @@ from transformers import BertModel, BertTokenizer
 import cv2 as cv
 import random
 import torchvision.transforms as transforms
-from calvin_data.data_enhence import AddPepperNoise, AddResizeCrop, AddRotation, EnhenceSequence, AddAffine, QuadrantShuffle
-from calvin_data.data_enhence import MySequenceAffine, MySequenceColorJitter, MySequenceRanResizedCrop, KeepCriticalColor, MyRandomTranslation
+from calvin_data.data_enhence import AddPepperNoise
+from calvin_data.data_enhence import MySequenceColorJitter, KeepCriticalColor
 import open_clip
 import copy
 import pickle
@@ -236,9 +236,9 @@ class CalvinDataset(Dataset):
             )
         
         self.myStrongCJ = MySequenceColorJitter(brightness=0.4, contrast=0.4, saturation=0.4, hue=0.4)
-        self.mySeqAff_s = MySequenceAffine()
+        # self.mySeqAff_s = MySequenceAffine()
         self.colorKeeper = KeepCriticalColor()
-        self.myRandomTranslation = MyRandomTranslation()
+        # self.myRandomTranslation = MyRandomTranslation()
         print("ready")
 
     def __len__(self):

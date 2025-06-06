@@ -36,54 +36,18 @@ fabric = Fabric(accelerator="cuda", precision="16-mixed")
 fabric.seed_everything(416)
 
 
-class SwinWrapper(nn.Module):
-    def __init__(self, model):
-        super().__init__()
-        self.model = model
-        self.output_tokens = True
-        self.proj = None
-
-    def forward(self, x):
-        # 输入 x 的 shape 应为 [B, 3, 224, 224]
-        outputs = self.model(x)
-        # 选取最后一层特征，假设输出的 last_hidden_state shape 为 [B, N, C]
-        # 若实际返回的是 feature maps，需要将其 reshape 为 [B, H*W, C]
-        if hasattr(outputs, "last_hidden_state"):
-            tokens = outputs.last_hidden_state  # [B, N, C]
-        else:
-            # 假设 outputs 是一个列表，取最后一个特征图并 reshape
-            feat = outputs[-1]  # [B, C, H, W]
-            B, C, H, W = feat.shape
-            tokens = feat.view(B, C, H * W).permute(0, 2, 1)
-        # 返回一个元组，索引 [1] 为 tokens，与原来 open_clip 保持一致
-        return None, tokens
-
-class ActionOnlyDataset(Dataset):
-    def __init__(self, full_ds):
-        self.ds = full_ds
-
-    def __len__(self):
-        return len(self.ds)
-
-    def __getitem__(self, idx):
-        # 只取 rel_actions，不动其它
-        _, _, _, _, action_space = self.ds[idx]
-        # 保证是 CPU Tensor
-        return action_space['rel_actions']
-
-
 def train(args):
     print("it is DDP training")
     # setup(rank, args.world_size)
     start_epoch = -1
 
-    clip_vision_encoder_path: str = "ViT-B-32"
+    clip_vision_encoder_path: str = "ViT-B-16"
     # clip_vision_encoder_pretrained: str = "openai"
     # clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
     #     clip_vision_encoder_path, pretrained=clip_vision_encoder_pretrained
     # )
     clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
-        clip_vision_encoder_path, pretrained="./clip_ckpt/ViT-B-32/open_clip_pytorch_model.bin")
+        clip_vision_encoder_path, pretrained="./clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin")
     vision_encoder = clip_encoder.visual
     # print(vision_encoder)
     # print(image_processor)
@@ -291,15 +255,15 @@ def train(args):
     # if rank == 0:
     log_tag = datetime.strftime(datetime.now(), '%Y-%m-%d-%H-%M-%S')
     if training_mode == "first" :
-        writer = SummaryWriter(log_dir="./log/first-" + log_tag)
+        writer = SummaryWriter(log_dir=f"./log/first-{args.save_name}-" + log_tag)
     else:
-        writer = SummaryWriter(log_dir="./log/second-" + log_tag)
+        writer = SummaryWriter(log_dir=f"./log/second-{args.save_name}-" + log_tag)
 
     global_step = 0
     seed_bias = 0
     if training_mode == "second":
         seed_bias = 100
-
+    best_loss = 100
     with tqdm(range(start_epoch+1, num_epochs), desc='Epoch') as tglobal:
         # epoch loop
         for epoch_idx in tglobal:
@@ -361,15 +325,19 @@ def train(args):
                     # writer.add_scalar(tag="batch_loss_step", scalar_value=loss_cpu, global_step=global_step)
 
                     # global_step += 1
-            writer.add_scalar(tag="epoch_loss", scalar_value=sum(epoch_loss)/len(epoch_loss), global_step=epoch_idx)
+            total_loss = sum(epoch_loss) / len(epoch_loss)
+            writer.add_scalar(tag="epoch_loss", scalar_value=total_loss, global_step=epoch_idx)
+
 
                 # writer.add_scalar(tag="stat_loss_step", scalar_value=task_state_loss_v, global_step=global_step)
             tglobal.set_postfix(loss=np.mean(epoch_loss))
             # if rank == 0:
-            fabric.save(f"./ckpt/model-{epoch_idx}-{training_mode}-{dataset_name}.pt",
-                {'model_state_dict': model.state_dict(),
-                       'optimizer_statedict': optimizer.state_dict(),
-                       'epoch': epoch_idx})
+            if total_loss<best_loss:
+                best_loss = total_loss
+                fabric.save(f"./ckpt/best_model-{training_mode}-{dataset_name}-{args.save_name}.pt",
+                    {'model_state_dict': model.state_dict(),
+                           'optimizer_statedict': optimizer.state_dict(),
+                           'epoch': epoch_idx})
             print("saving complete!")
 
     # dist.destroy_process_group()
@@ -389,6 +357,7 @@ if __name__ == "__main__":
     parser.add_argument("--continue_ckpt",type=str, default=None)
     parser.add_argument("--batch_size",type=int, default=16)
     parser.add_argument("--num_workers",type=int, default=6)
+    parser.add_argument("--save_name", type=str, default=None)
     args = parser.parse_args()
     # torch.multiprocessing.spawn(train, args=(args,), nprocs=args.world_size, join=True)
     train(args=args)

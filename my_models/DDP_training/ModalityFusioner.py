@@ -266,7 +266,7 @@ class ModalityFusioner(nn.Module):
         self.language_x_dim = clip_dim
         self.vs_x_dim = clip_dim
         self.vg_x_dim = clip_dim
-        self.num_v_token = 49 * 2   # 每帧 static/gripper 各49 token
+        self.num_v_token = 196 * 2   # 每帧 static/gripper 各49 token
         self.num_l_token = 1        # 现在只有 1 个全局文本 token
         self.decoder_dim = clip_dim
         self.num_history = num_history

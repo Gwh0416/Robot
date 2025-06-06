@@ -135,7 +135,7 @@ def rollout(env, model, task_oracle, subtask, val_annotations):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='configurating the extraction specifications')
     parser.add_argument('--ckpt_path', type=str,
-                        default="G:\\Master_Project\\Robot\\my_models/DDP_training/ckpt/model-13-second-ABC_D-spm-400k.pt")
+                        default="G:\\Master_Project\\Robot\\my_models/DDP_training/ckpt/best_model-second-ABC_D-ViT-B-16.pt")
     parser.add_argument('--speed_factor', type=float, default=1.0)
     args = parser.parse_args()
 
