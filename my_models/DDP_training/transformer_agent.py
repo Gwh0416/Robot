@@ -1,5 +1,6 @@
 import sys
 
+from sympy.core.random import sample
 from torchvision import transforms
 from transformers import SwinModel
 
@@ -13,35 +14,17 @@ import sys
 import open_clip
 from PIL import Image
 from ModalityFusioner import ModalityFusioner, LanguageConnecter
-from diffusion_modules import ConditionalUnet1D
-# from AdaGN_Attention import ConditionalUnet1D
+# from ModalityFusioner_EVA import ModalityFusioner, LanguageConnecter
+# from ModalityFusioner_split import ModalityFusioner, LanguageConnecter
+# from diffusion_modules import ConditionalUnet1D
+# from diffusion_modules_Swin import ConditionalSwinUnet1D
+from diffusion_modules_Swin_GLSA import ConditionalSwinUnet1D
+# from diffusion_modules_Swin import MultiBranchSwinUnet1D
+# from DiT import ConditionalDiT1D
 from torch import nn
 import queue
 import copy
 from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
-
-
-class SwinWrapper(nn.Module):
-    def __init__(self, model):
-        super().__init__()
-        self.model = model
-        self.output_tokens = True
-        self.proj = None
-
-    def forward(self, x):
-        # 输入 x 的 shape 应为 [B, 3, 224, 224]
-        outputs = self.model(x)
-        # 选取最后一层特征，假设输出的 last_hidden_state shape 为 [B, N, C]
-        # 若实际返回的是 feature maps，需要将其 reshape 为 [B, H*W, C]
-        if hasattr(outputs, "last_hidden_state"):
-            tokens = outputs.last_hidden_state  # [B, N, C]
-        else:
-            # 假设 outputs 是一个列表，取最后一个特征图并 reshape
-            feat = outputs[-1]  # [B, C, H, W]
-            B, C, H, W = feat.shape
-            tokens = feat.view(B, C, H * W).permute(0, 2, 1)
-        # 返回一个元组，索引 [1] 为 tokens，与原来 open_clip 保持一致
-        return None, tokens
 
 
 class GPTAgent(CalvinBaseModel):
@@ -65,15 +48,59 @@ class GPTAgent(CalvinBaseModel):
         torch.cuda.set_device(self.device)
 
         # create network object
-        noise_pred_net = ConditionalUnet1D(
+        # noise_pred_net = ConditionalUnet1D(
+        #     input_dim=action_dim,
+        #     global_cond_dim=obs_dim*obs_horizon
+        # )
+        noise_pred_net = ConditionalSwinUnet1D(
             input_dim=action_dim,
-            global_cond_dim=obs_dim*obs_horizon
+            global_cond_dim=obs_dim * obs_horizon,
+            diffusion_step_embed_dim=256,
+            embed_dim=256,            # base channel dim
+            depths=[2, 2, 2],         # encoder depths (stages)
+            num_heads=[4, 8, 16],     # heads per stage
+            window_size=8,
+            mlp_ratio=4.0,
+            drop=0.0,
+            attn_drop=0.0,
+            drop_path_rate=0.1,
         )
+        # branch_input_dims = {
+        #     "vision_static": 768,
+        #     "vision_gripper": 768,
+        #     "lang": 768
+        # }
+        # noise_pred_net = MultiBranchSwinUnet1D(
+        #     action_dim = action_dim,
+        #     branch_input_dims =branch_input_dims,
+        #     diffusion_step_embed_dim=256,
+        #     embed_dim=256,            # base channel dim
+        #     depths=[2, 2, 2],         # encoder depths (stages)
+        #     num_heads=[4, 8, 16],     # heads per stage
+        #     window_size=8,
+        #     mlp_ratio=4.0,
+        #     drop=0.0,
+        #     attn_drop=0.0,
+        #     drop_path_rate=0.1,
+        # )
+        # noise_pred_net = ConditionalDiT1D(
+        #     input_dim=action_dim,
+        #     global_cond_dim=obs_dim * obs_horizon,
+        #     d_model=768,
+        #     n_layers=12,
+        #     n_heads=12,
+        #     mlp_ratio=4.0,
+        #     max_len=pred_horizon,
+        #     diffusion_step_embed_dim=256,
+        #     dropout=0.1,
+        #     use_cross_attn_cond=True,
+        #     cond_num_tokens=4
+        # )
 
         # create vision encoder
-        clip_vision_encoder_path: str = "ViT-B-16"
+        clip_vision_encoder_path: str = "ViT-B-32"
         clip_model, _, image_processor = open_clip.create_model_and_transforms(
-            clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin"
+            clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/ViT-B-32/open_clip_pytorch_model.bin"
         )
         vision_encoder = clip_model.visual
         self.clip_model = clip_model.to(self.device)
@@ -113,7 +140,6 @@ class GPTAgent(CalvinBaseModel):
         #                          std=[0.229, 0.224, 0.225]),
         # ])
         self.image_processor = image_processor
-
         modality_fusioner = ModalityFusioner(vision_encoder=vision_encoder, num_history=obs_horizon)
 
         self.actor = nn.ModuleDict({
@@ -130,18 +156,32 @@ class GPTAgent(CalvinBaseModel):
         #torch.cuda.set_device(0)
 
         self.actor.cuda()
+
+        total = sum(p.numel() for p in self.actor.parameters())
+        print(f"model total params: {total} ({total / 1e6:.3f}M)")
+
+        # print(torch.sigmoid(self.actor['modality_fusioner'].static_depth_weight_param))
+        # print(torch.sigmoid(self.actor['modality_fusioner'].gripper_depth_weight_param))
+        # print(self.actor['modality_fusioner'].static_attention_weight)
+        # print(self.actor['modality_fusioner'].gripper_attention_weight)
+        # print(torch.sigmoid(self.actor['modality_fusioner'].static_atte_weight_param))
+        # print(torch.sigmoid(self.actor['modality_fusioner'].gripper_atte_weight_param))
         
         self.history = dict()
 
         # memory for modalities
         self.rgb_static_queue = queue.Queue()
         self.rgb_gripper_queue = queue.Queue()
+        self.depth_static_queue = queue.Queue()
+        self.depth_gripper_queue = queue.Queue()
         self.action_output_num = 0
 
         self.val_annotations = None
 
         self.rgb_statics = torch.zeros(1, self.obs_horizon, 3, 224, 224).to(self.device)
         self.rgb_grippers = torch.zeros(1, self.obs_horizon, 3, 224, 224).to(self.device)
+        self.depth_statics = torch.zeros(1, self.obs_horizon, 3, 224, 224).to(self.device)
+        self.depth_grippers = torch.zeros(1, self.obs_horizon, 3, 224, 224).to(self.device)
         self.action = None
 
         self.num_diffusion_iters = 10
@@ -159,10 +199,14 @@ class GPTAgent(CalvinBaseModel):
     def step(self, obs, language):
         rgb_static = self.image_processor(Image.fromarray(obs["rgb_obs"]['rgb_static'])).to(self.device)
         rgb_gripper = self.image_processor(Image.fromarray(obs["rgb_obs"]['rgb_gripper'])).to(self.device)
-        
+        depth_static = self.image_processor(Image.fromarray(obs["depth_obs"]['depth_static']).convert("RGB")).to(self.device)
+        depth_gripper = self.image_processor(Image.fromarray(obs["depth_obs"]['depth_gripper']).convert("RGB")).to(self.device)
+
         while self.rgb_static_queue.qsize() < self.obs_horizon:
             self.rgb_static_queue.put(rgb_static)
             self.rgb_gripper_queue.put(rgb_gripper)
+            self.depth_static_queue.put(depth_static)
+            self.depth_gripper_queue.put(depth_gripper)
 
         if self.action_output_num == 0:
             #rgb_static_queue = copy.deepcopy(self.rgb_static_queue)
@@ -177,6 +221,14 @@ class GPTAgent(CalvinBaseModel):
                 self.rgb_grippers[0][i] = temp
                 self.rgb_gripper_queue.put(temp)
 
+                temp = self.depth_static_queue.get()
+                self.depth_statics[0][i] = temp
+                self.depth_static_queue.put(temp)
+
+                temp = self.depth_gripper_queue.get()
+                self.depth_grippers[0][i] = temp
+                self.depth_gripper_queue.put(temp)
+
             # language_x = self.val_annotations[language]["languages_x"][1].unsqueeze(0).to(self.device)
             # language_x = self.actor['language_connecter'](language_x)
             # —— 动态用 CLIP tokenizer + text encoder ——
@@ -184,7 +236,7 @@ class GPTAgent(CalvinBaseModel):
             text_feat = self.clip_model_l_14.encode_text(tokens)
             language_x = self.actor['language_connecter'](text_feat)
             obs_cond = self.actor['modality_fusioner'](
-                        self.rgb_statics, self.rgb_grippers, language_x
+                        self.rgb_statics, self.rgb_grippers, self.depth_statics, self.depth_grippers, language_x
                     )
             naction = torch.randn((1, self.pred_horizon, 7), device=self.device)
 
@@ -197,6 +249,11 @@ class GPTAgent(CalvinBaseModel):
                         timestep=k,
                         global_cond=obs_cond
                     )
+                    # noise_pred = self.actor['noise_pred_net'](
+                    #     sample = naction,
+                    #     timestep = k,
+                    #     branch_inputs = obs_cond
+                    # )
 
                     # inverse diffusion step (remove noise)
                     naction = self.noise_scheduler.step(
@@ -206,6 +263,38 @@ class GPTAgent(CalvinBaseModel):
                     ).prev_sample
 
             self.action = naction[0]
+            # # 生成语言特征
+            # tokens = self.clip_tokenizer([language]).to(self.device)
+            # text_feat = self.clip_model_l_14.encode_text(tokens)
+            # language_x = self.actor['language_connecter'](text_feat)
+            #
+            # # 从 ModalityFusioner 获取多分支 tokens
+            # obs_tokens = self.actor['modality_fusioner'](
+            #     self.rgb_statics, self.rgb_grippers, self.depth_statics, self.depth_grippers, language_x
+            # )
+            #
+            # # 调整形状 (B, L, C)
+            # B = self.rgb_statics.size(0)
+            # branch_inputs = {k: v.view(B, -1, v.size(-1)) for k, v in obs_tokens.items()}
+            #
+            # # 初始化随机动作
+            # naction = torch.randn((1, self.pred_horizon, 7), device=self.device)
+            #
+            # # diffusion 采样
+            # self.noise_scheduler.set_timesteps(self.num_diffusion_iters)
+            # for k in self.noise_scheduler.timesteps:
+            #     noise_pred = self.actor['noise_pred_net'](
+            #         sample=naction,
+            #         timestep=k,
+            #         branch_inputs=branch_inputs
+            #     )
+            #     naction = self.noise_scheduler.step(
+            #         model_output=noise_pred,
+            #         timestep=k,
+            #         sample=naction
+            #     ).prev_sample
+            #
+            # self.action = naction[0]
         
         action = self.action[self.action_output_num + self.obs_horizon - 1]
         if action[-1] > 0:
@@ -215,7 +304,8 @@ class GPTAgent(CalvinBaseModel):
         self.action_output_num = (self.action_output_num + 1) % self.action_horizon
         self.rgb_static_queue.get()
         self.rgb_gripper_queue.get()
-        
+        self.depth_static_queue.get()
+        self.depth_gripper_queue.get()
         #action[0:6] = torch.round(action[0:6] * 20)/20
         action[0:6] *= self.speed_factor
 
@@ -225,6 +315,8 @@ class GPTAgent(CalvinBaseModel):
         self.action_output_num = 0
         self.rgb_static_queue.queue.clear()
         self.rgb_gripper_queue.queue.clear()
+        self.depth_static_queue.queue.clear()
+        self.depth_gripper_queue.queue.clear()
         
 class AgentDebug:
     def __init__(self, actor=None, tokenizer=None):

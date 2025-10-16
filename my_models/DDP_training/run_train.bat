@@ -1,5 +1,5 @@
 @echo off
-python my_train_fp16.py --training_mode first --dataset_name ABC_D --batch_size 64 --num_workers 10 --save_name ViT-B-16
+python training_save.py --training_mode first --dataset_name D_D --batch_size 32 --num_workers 8 --save_name SwinGLSA
 
 @REM --continue_ckpt ./ckpt/model-2-first-ABC_D.pt
 
@@ -9,7 +9,7 @@ if %errorlevel% neq 0 (
 )
 echo first training finished
 
-python my_train_fp16.py --training_mode second --dataset_name ABC_D --batch_size 16 --num_workers 10 --checkpoint ./ckpt/best_model-first-ABC_D-ViT-B-16.pt --save_name ViT-B-16
+python training_save.py --training_mode second --dataset_name D_D --batch_size 16 --num_workers 4 --checkpoint ./ckpt_D_D/best_model-first-D_D-SwinGLSA.pt --save_name SwinGLSA
 
 if %errorlevel% neq 0 (
     echo second training failed

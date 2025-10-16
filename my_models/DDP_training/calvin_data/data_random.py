@@ -35,27 +35,34 @@ class CalvinDataset(Dataset):
         self.test = test
         self.language_tokens = -1
 
+        self.depth_image_processor = transforms.Compose([
+            transforms.Resize(size=224, interpolation=transforms.InterpolationMode.BICUBIC, max_size=None,
+                              antialias=True),  # 调整大小
+            transforms.CenterCrop(size=(224, 224)),  # 中心裁剪
+            transforms.ToTensor(),  # 转换为张量
+            transforms.Normalize(mean=[0.5], std=[0.5])  # 使用适合深度图像的标准化（可以根据数据集进行调整）
+        ])
+
         import json
         loaded_config = dict()
         with open("../../config_path.json", "r") as f:
             loaded_config = json.load(f)
 
         clip_vision_encoder_path: str = "ViT-L-14"
-
         clip_model, _, image_processor = open_clip.create_model_and_transforms(
             clip_vision_encoder_path,
             pretrained = "./clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
         )
-        self.clip_model = clip_model.eval()  # 文本 encoder 不更新
+        self.clip_model = clip_model.eval() # 文本 encoder 不更新
         # 2) 拿图像预处理器（外面传进来的会覆盖这里）
         self.image_processor = image_processor
         # 3) 拿 CLIP 的文本 tokenizer
         self.clip_tokenizer = open_clip.get_tokenizer(clip_vision_encoder_path)
-        
+
         dataset_path = loaded_config["CALVIN_dataset_path"]
         dataset_wo_image_path = loaded_config["dataset_wo_image_path"]
         # BERT_PATH = loaded_config["BERT_path"]
-        
+
         dataset_path = dataset_path + "task_" + dataset_name
         print("using dataset in path:", dataset_path)
 
@@ -67,7 +74,7 @@ class CalvinDataset(Dataset):
             self.language_tokens = 16
         else:
             raise("Only support 'first' and 'second' training modes!")
-        
+
         tag = "training" if is_train else "validation"
         self.file_prefix = f"{dataset_path}/{tag}"
 
@@ -82,39 +89,39 @@ class CalvinDataset(Dataset):
             f"{self.file_prefix}/lang_annotations/auto_lang_ann.npy", allow_pickle=True
         ).item()
 
-        selected_tasks = {'move_slider_right': 0, #1 
-                            'lift_blue_block_table': 0, #1 
+        selected_tasks = {'move_slider_right': 0, #1
+                            'lift_blue_block_table': 0, #1
                             'lift_pink_block_table': 0, #1
-                            'lift_blue_block_drawer': 0, 
-                            'push_pink_block_right': 0, 
-                            'turn_on_led': 0, 
-                            'push_into_drawer': 0, 
+                            'lift_blue_block_drawer': 0,
+                            'push_pink_block_right': 0,
+                            'turn_on_led': 0,
+                            'push_into_drawer': 0,
                             'close_drawer': 0, #1
-                            'push_blue_block_left': 0, 
-                            'lift_red_block_drawer': 0, 
-                            'lift_pink_block_slider': 0, 
-                            'rotate_red_block_left': 0, 
-                            'rotate_red_block_right': 0, 
-                            'unstack_block': 0, 
-                            'place_in_drawer': 0, #1 
+                            'push_blue_block_left': 0,
+                            'lift_red_block_drawer': 0,
+                            'lift_pink_block_slider': 0,
+                            'rotate_red_block_left': 0,
+                            'rotate_red_block_right': 0,
+                            'unstack_block': 0,
+                            'place_in_drawer': 0, #1
                             'place_in_slider': 0, #1
                             'open_drawer': 0, #1
-                            'lift_blue_block_slider': 0, 
-                            'rotate_pink_block_left': 0, 
-                            'move_slider_left': 0, #1 
-                            'turn_off_lightbulb': 0, 
-                            'lift_pink_block_drawer': 0, 
-                            'push_blue_block_right': 0, 
-                            'turn_off_led': 0, 
-                            'lift_red_block_table': 0, 
-                            'turn_on_lightbulb': 0, 
-                            'rotate_blue_block_left': 0, 
-                            'push_pink_block_left': 0, 
-                            'stack_block': 0, 
-                            'lift_red_block_slider': 0, 
-                            'rotate_blue_block_right': 0, 
-                            'push_red_block_left': 0, 
-                            'push_red_block_right': 0, 
+                            'lift_blue_block_slider': 0,
+                            'rotate_pink_block_left': 0,
+                            'move_slider_left': 0, #1
+                            'turn_off_lightbulb': 0,
+                            'lift_pink_block_drawer': 0,
+                            'push_blue_block_right': 0,
+                            'turn_off_led': 0,
+                            'lift_red_block_table': 0,
+                            'turn_on_lightbulb': 0,
+                            'rotate_blue_block_left': 0,
+                            'push_pink_block_left': 0,
+                            'stack_block': 0,
+                            'lift_red_block_slider': 0,
+                            'rotate_blue_block_right': 0,
+                            'push_red_block_left': 0,
+                            'push_red_block_right': 0,
                             'rotate_pink_block_right': 0
                         }
 
@@ -148,8 +155,8 @@ class CalvinDataset(Dataset):
                     obs_start_idx = pred_start_idx
                     obs_end_idx = obs_start_idx + obs_horizon - 1
                     sample_info = {
-                                    "task_id" : task_id, 
-                                    "pred_start_idx": pred_start_idx, 
+                                    "task_id" : task_id,
+                                    "pred_start_idx": pred_start_idx,
                                     "pred_end_idx": pred_end_idx,
                                     "obs_start_idx": obs_start_idx,
                                     "obs_end_idx": obs_end_idx
@@ -201,7 +208,7 @@ class CalvinDataset(Dataset):
             # self.task_mask_dict[task] = tokens_mask
 
         print("the natural languages of each task are: ", task_languages_dict)
-        
+
         self.vs_enhence = None
         self.vg_enhence = None
 
@@ -234,7 +241,7 @@ class CalvinDataset(Dataset):
                     AddPepperNoise(0.95, p=0.8),
                 ]
             )
-        
+
         self.myStrongCJ = MySequenceColorJitter(brightness=0.4, contrast=0.4, saturation=0.4, hue=0.4)
         # self.mySeqAff_s = MySequenceAffine()
         self.colorKeeper = KeepCriticalColor()
@@ -268,19 +275,21 @@ class CalvinDataset(Dataset):
         # get the observation and action in this timespan, the time before the sequence starting will be filled with 0
         vs_height = 224; vs_width = 224; vs_channel = 3
         vg_height = 224; vg_width = 224; vg_channel = 3
-        
+
         #RN50x16
         prop_dim = 15
         action_dim = 7
         #gripper_dim = 1
 
         rgb_static = torch.zeros(self.obs_horizon, vs_channel, vs_height, vs_width)
-        rgb_gripper = torch.zeros(self.obs_horizon, vg_channel, vg_height, vg_width)        
+        rgb_gripper = torch.zeros(self.obs_horizon, vg_channel, vg_height, vg_width)
+        depth_static = torch.zeros(self.obs_horizon, vs_channel, vg_height, vg_width)
+        depth_gripper = torch.zeros(self.obs_horizon, vg_channel, vg_height, vg_width)
         robot_obs = torch.zeros(self.obs_horizon, prop_dim)
         rel_actions = torch.zeros(self.pred_horizon, action_dim)
         #rel_gripper = torch.zeros(self.pred_horizon, gripper_dim)
         padding_mask = torch.ones(self.pred_horizon)
-        
+
         task = self.anns["language"]["task"][task_id]
         StrongJittered = None
         if "blue" in task or "red" in task or "pink" in task:
@@ -292,7 +301,7 @@ class CalvinDataset(Dataset):
             np.load(f"{self.file_prefix}/episode_{frame_idx:07d}.npz")
             for frame_idx in range(pred_start_idx, pred_start_idx + self.obs_horizon)
         ]
-        
+
         self.myStrongCJ.set_params()
         #self.myWeakCJ.set_params()
         #self.mySeqAff_s.set_params()
@@ -303,7 +312,7 @@ class CalvinDataset(Dataset):
             if i < self.obs_horizon:
                 rgb_static_i = Image.fromarray(img_frames[i]["rgb_static"])
                 rgb_gripper_i = Image.fromarray(img_frames[i]["rgb_gripper"])
-                
+
                 ori_rgb_static_i = copy.deepcopy(rgb_static_i)
                 ori_rgb_gripper_i = copy.deepcopy(rgb_gripper_i)
 
@@ -319,6 +328,26 @@ class CalvinDataset(Dataset):
 
                 rgb_static_i = self.vs_enhence(rgb_static_i)
                 rgb_gripper_i = self.vg_enhence(rgb_gripper_i)
+
+                depth_static_i = Image.fromarray(img_frames[i]["depth_static"]).convert("RGB")
+                depth_gripper_i = Image.fromarray(img_frames[i]["depth_gripper"]).convert("RGB")
+
+                # depth_static_i = Image.fromarray(img_frames[i]["depth_static"])
+                # depth_gripper_i = Image.fromarray(img_frames[i]["depth_gripper"])
+
+                # ori_depth_static_i = copy.deepcopy(depth_static_i)
+                # ori_depth_gripper_i = copy.deepcopy(depth_gripper_i)
+                #
+                # depth_static_i = self.myStrongCJ.ex(depth_static_i)
+                # depth_gripper_i = self.myStrongCJ.ex(depth_gripper_i)
+                #
+                # # 颜色恢复步骤
+                # depth_static_i = self.colorKeeper.recover_critical_color("all", ori_depth_static_i, depth_static_i)
+                # depth_gripper_i = self.colorKeeper.recover_critical_color("all", ori_depth_gripper_i, depth_gripper_i)
+                #
+                # # 深度图像的增强（类似于 RGB 图像）
+                depth_static_i = self.vs_enhence(depth_static_i)
+                depth_gripper_i = self.vg_enhence(depth_gripper_i)
 
                 if self.test:
                     np_s = np.array(rgb_static_i)
@@ -338,10 +367,14 @@ class CalvinDataset(Dataset):
                     cv.imshow("ori_np_s",ori_np_s)
                     cv.imshow("ori_np_v",ori_np_v)
                     cv.waitKey(0)
-            
+
                 rgb_static[i] = self.image_processor(rgb_static_i)
                 rgb_gripper[i] = self.image_processor(rgb_gripper_i)
-            
+                depth_static[i] = self.image_processor(depth_static_i)  # Process depth_static
+                depth_gripper[i] = self.image_processor(depth_gripper_i)
+                # depth_static[i] = self.depth_image_processor(depth_static_i)
+                # depth_gripper[i] = self.depth_image_processor(depth_gripper_i)
+
             padding_mask[i] = 0
             #frames[i]["rel_actions"][0:6] = np.around(frames[i]["rel_actions"][0:6] * 20)/20
             rel_actions[i] = torch.from_numpy(self.dataset_wo_image[frame_idx]["rel_actions"][0:7])
@@ -349,40 +382,15 @@ class CalvinDataset(Dataset):
 
         #padding_mask[0:frames_len] = 0
 
-        observe_space = {"rgb_static": rgb_static, "robot_obs": robot_obs, "rgb_gripper":rgb_gripper}
+        observe_space = {
+            "rgb_static": rgb_static,
+            "robot_obs": robot_obs,
+            "rgb_gripper":rgb_gripper,
+            "depth_static": depth_static,  # Added depth_static
+            "depth_gripper": depth_gripper  # Added depth_gripper
+        }
         action_space = {"rel_actions": rel_actions}
 
         return observe_space, task, language_x, padding_mask, action_space
-    
-
-if __name__ == "__main__":
-    #from observation_encoder import make_language_encoder
-
-    print("test")
-    #dataset_path = "/home/wibot/Data/SC/task_ABCD_D"
-    device = torch.device("cuda:0") 
 
 
-    num_history = 30
-
-    # define the training style
-    
-    clip_vision_encoder_path: str = "ViT-B-32"
-    clip_vision_encoder_pretrained: str = "openai"
-    clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
-        clip_vision_encoder_path, pretrained=clip_vision_encoder_pretrained
-    )
-    
-    calvin_dataset = CalvinDataset(
-        dataset_name="ABCD_D",
-        image_processor=image_processor,
-        obs_horizon=14, 
-        pred_horizon=16,
-        training_mode="second",
-        test=True
-    )
-
-    calvin_dataset.__getitem__(80080) #980
-
-
-    

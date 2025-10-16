@@ -1,32 +1,20 @@
-from matplotlib import pyplot as plt
 from tensorboardX import SummaryWriter
-from torch.utils.data import Dataset, DataLoader
-from transformers import AutoImageProcessor, SwinModel
-
-from diffusion_modules import ConditionalUnet1D
 from torch import nn
 import open_clip
-from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
-from diffusers.training_utils import EMAModel
 from diffusers.optimization import get_scheduler
 from tqdm.auto import tqdm
 import torch
 torch.set_float32_matmul_precision('medium')
-import gc
-import psutil
 from calvin_data.data_enhence import my_mixup
 from calvin_data.data_random import CalvinDataset
-# from pretrain_data_random import PretrainCalvinDataset
-from ModalityFusioner import ModalityFusioner, LanguageConnecter, DiffusionActionModel
+# from ModalityFusioner import ModalityFusioner, LanguageConnecter, DiffusionActionModel
+from ModalityFusioner_split import DiffusionActionModel
 import numpy as np
 from my_utils import get_parameter_number, remove_prefix
-from torchvision import transforms
 import time
-from torch.nn.parallel import DistributedDataParallel as DDP
-import torch.distributed as dist
 import os
+import torch.nn.functional as F
 
-# from torch.utils.tensorboard import SummaryWriter
 from datetime import datetime
 import argparse
 
@@ -41,16 +29,16 @@ def train(args):
     # setup(rank, args.world_size)
     start_epoch = -1
 
-    clip_vision_encoder_path: str = "ViT-B-16"
+    clip_vision_encoder_path: str = "ViT-B-32"
     # clip_vision_encoder_pretrained: str = "openai"
     # clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
     #     clip_vision_encoder_path, pretrained=clip_vision_encoder_pretrained
     # )
     clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
-        clip_vision_encoder_path, pretrained="./clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin")
+        clip_vision_encoder_path, pretrained="./clip_ckpt/ViT-B-32/open_clip_pytorch_model.bin")
     vision_encoder = clip_encoder.visual
     # print(vision_encoder)
-    # print(image_processor)
+    print(image_processor)
     # image_processor = AutoImageProcessor.from_pretrained("G:\Master_Project\model\swin-tiny-patch4-window7-224")
     # model = SwinModel.from_pretrained("G:\Master_Project\model\swin-tiny-patch4-window7-224")
     # # model = timm.create_model('swin_tiny_patch4_window7_224', pretrained=True,
@@ -97,7 +85,7 @@ def train(args):
 
     elif training_mode == "first":
         print("training on the first stage")
-        num_epochs = 20
+        num_epochs = 10
         with fabric.init_module():
             # model = DiffusionActionModel(
             #     vision_encoder=vision_encoder,
@@ -125,8 +113,14 @@ def train(args):
                 msg0 = model.load_state_dict(model_state_dict, strict=False)
 
             model.requires_grad_(True)
-            model.nets["modality_fusioner"].vision_encoder.requires_grad_(False)
-            model.nets["modality_fusioner"].vision_encoder.transformer.resblocks[11].requires_grad_(True)
+            # model.nets["modality_fusioner"].vision_encoder.requires_grad_(False)
+            # model.nets["modality_fusioner"].vision_encoder.transformer.resblocks[11].requires_grad_(True)
+            model.nets["modality_fusioner"].vision_encoder_rgb.requires_grad_(False)
+            model.nets["modality_fusioner"].vision_encoder_rgb.transformer.resblocks[11].requires_grad_(True)
+            model.nets["modality_fusioner"].vision_encoder_depth.requires_grad_(False)
+            model.nets["modality_fusioner"].vision_encoder_depth.transformer.resblocks[11].requires_grad_(True)
+
+
             # # 冻结整个 Swin 模型
             # model.nets["modality_fusioner"].vision_encoder.model.requires_grad_(False)
             #
@@ -139,11 +133,11 @@ def train(args):
     elif training_mode == "second":
         print("resuming the training mode, reading the checkpoint...")
         if dataset_name == "ABCD_D":
-            num_epochs = 5
+            num_epochs = 10
         if dataset_name == "ABC_D":
-            num_epochs = 20
+            num_epochs = 15
         if dataset_name == "D_D":
-            num_epochs = 5
+            num_epochs = 10
         with fabric.init_module():
             # model = DiffusionActionModel(
             #     vision_encoder=vision_encoder,
@@ -238,15 +232,24 @@ def train(args):
 
 
     # Cosine LR schedule with linear warmup
+
+
+    model, optimizer = fabric.setup(model, optimizer, move_to_device=True)
+    dataloader = fabric.setup_dataloaders(dataloader)
+
+    if args.continue_ckpt is not None:
+        if 'optimizer_statedict' in checkpoint:
+            optimizer.load_state_dict(checkpoint['optimizer_statedict'])
+            print("Optimizer state loaded.")
+        else:
+            print("Warning: optimizer_state_dict not found in checkpoint.")
+
     lr_scheduler = get_scheduler(
         name='cosine',
         optimizer=optimizer,
         num_warmup_steps=500,
         num_training_steps=len(dataloader) * num_epochs
     )
-
-    model, optimizer = fabric.setup(model, optimizer, move_to_device=True)
-    dataloader = fabric.setup_dataloaders(dataloader)
 
     # device = torch.device('cuda')
     # _ = model.to(device)
@@ -255,9 +258,9 @@ def train(args):
     # if rank == 0:
     log_tag = datetime.strftime(datetime.now(), '%Y-%m-%d-%H-%M-%S')
     if training_mode == "first" :
-        writer = SummaryWriter(log_dir=f"./log/first-{args.save_name}-" + log_tag)
+        writer = SummaryWriter(log_dir=f"./log_{dataset_name}/first-{args.save_name}-" + log_tag)
     else:
-        writer = SummaryWriter(log_dir=f"./log/second-{args.save_name}-" + log_tag)
+        writer = SummaryWriter(log_dir=f"./log_{dataset_name}/second-{args.save_name}-" + log_tag)
 
     global_step = 0
     seed_bias = 0
@@ -281,6 +284,8 @@ def train(args):
                     observe_space, task, language_x, padding_mask, action_space = nbatch
                     rgb_static = observe_space["rgb_static"]  # [b obs_t 3 224 224]
                     rgb_gripper = observe_space["rgb_gripper"]  # [b obs_t 3 224 224]
+                    depth_static = observe_space["depth_static"]  # Added depth_static
+                    depth_gripper = observe_space["depth_gripper"]  # Added depth_gripper
                     rel_actions = action_space["rel_actions"]  # [b pred_t 7]
                     language_x = language_x  # [b 16 768]
 
@@ -290,16 +295,13 @@ def train(args):
                     # language_x = language_x.to(device)
 
                     if training_mode == "second" and dataset_name == "ABC_D":
-                        rgb_static, rgb_gripper, rel_actions, language_x = my_mixup(
-                            [rgb_static, rgb_gripper, rel_actions, language_x])
+                        rgb_static, rgb_gripper, depth_static, depth_gripper, rel_actions, language_x = my_mixup(
+                            [rgb_static, rgb_gripper, depth_static, depth_gripper, rel_actions, language_x])
 
-                    noise_pred, noise = model(rgb_static, rgb_gripper, rel_actions, language_x)
+                    noise_pred, noise = model(rgb_static, rgb_gripper, depth_static, depth_gripper, rel_actions, language_x)
 
-                    # L2 loss
                     loss = nn.functional.mse_loss(noise_pred, noise)  # / non_padding_ratio
 
-                    # optimize
-                    # loss.backward()
                     fabric.backward(loss)
 
                     # for name, param in model.named_parameters():
@@ -325,6 +327,7 @@ def train(args):
                     # writer.add_scalar(tag="batch_loss_step", scalar_value=loss_cpu, global_step=global_step)
 
                     # global_step += 1
+            # print(epoch_loss)
             total_loss = sum(epoch_loss) / len(epoch_loss)
             writer.add_scalar(tag="epoch_loss", scalar_value=total_loss, global_step=epoch_idx)
 
@@ -334,9 +337,10 @@ def train(args):
             # if rank == 0:
             if total_loss<best_loss:
                 best_loss = total_loss
-                fabric.save(f"./ckpt/best_model-{training_mode}-{dataset_name}-{args.save_name}.pt",
+                fabric.save(f"./ckpt_{dataset_name}/best_model-{training_mode}-{dataset_name}-{args.save_name}.pt",
                     {'model_state_dict': model.state_dict(),
                            'optimizer_statedict': optimizer.state_dict(),
+                           'lr_scheduler_state_dict': lr_scheduler.state_dict(),
                            'epoch': epoch_idx})
             print("saving complete!")
 
@@ -349,7 +353,7 @@ if __name__ == "__main__":
                         help="the number of GPUs in DDP training, assuming there are two GPUs")
     parser.add_argument('--training_mode', type=str, default="second",
                         help="the training stage string, only support 'first' and 'second'")
-    parser.add_argument('--dataset_name', type=str, default="ABC_D")
+    parser.add_argument('--dataset_name', type=str, default="ABCD_D")
     # parser.add_argument('--checkpoint', type=str, default="./ckpt/model-9-first-ABC_D.pt",
     #                     help="the checkpoint path for second stage training")
     parser.add_argument('--checkpoint', type=str, default=None,

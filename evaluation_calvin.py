@@ -47,6 +47,7 @@ def eval_one_epoch_calvin(checkpoint, dataset_path, calvin_conf_path, speed_fact
 
     if model_type == "second":
         from my_models.DDP_training.transformer_agent import GPTAgent
+        # from my_models.DDP_training.transformer_agent_DPM import GPTAgent
         agent_model = GPTAgent(checkpoint, speed_factor)
 
     evaluate_policy(agent_model, env, calvin_conf_path)
@@ -64,22 +65,28 @@ def evaluate_policy(model, env, calvin_conf_path):
     eval_sequences = get_sequences(NUM_SEQUENCES, 4)
 
     results = []
+    task_stats = {}
 
     eval_sequences = tqdm(eval_sequences, position=0, leave=True)
     input("press enter to start...")
+    num = 0
     for initial_state, eval_sequence in eval_sequences:
+        num += 1
         model.reset()
-        result = evaluate_sequence(env, model, task_oracle, initial_state, eval_sequence, val_annotations)
+        result, task_stats= evaluate_sequence(env, model, task_oracle, initial_state, eval_sequence, val_annotations, task_stats)
         results.append(result)
 
         eval_sequences.set_description(
-            " ".join([f"{i + 1}/5 : {v * 100:.1f}% |" for i, v in enumerate(count_success(results))]) + "|"
+            " ".join([f"{i + 1}/5 : {v * 100:.1f}% |" for i, v in enumerate(count_success(results))])
+            + f" Total: {sum(results)/num:.3f} ||"  # 添加总和显示
         )
+
+        print_task_statistics(task_stats)
 
     return results
 
 
-def evaluate_sequence(env, model, task_checker, initial_state, eval_sequence, val_annotations):
+def evaluate_sequence(env, model, task_checker, initial_state, eval_sequence, val_annotations, task_stats):
     robot_obs, scene_obs = get_env_state_for_initial_condition(initial_state)
     env.reset(robot_obs=robot_obs, scene_obs=scene_obs)
 
@@ -89,12 +96,22 @@ def evaluate_sequence(env, model, task_checker, initial_state, eval_sequence, va
         # model.reset()
         # print("the language instruction is:",val_annotations[subtask][0])
         success = rollout(env, model, task_checker, subtask, val_annotations)
+        task_name = subtask.strip()
+        if task_name not in task_stats:
+            task_stats[task_name] = {"nums":0,"success_nums":0}
+        task_stats[task_name]["nums"] += 1
         if success:
+            task_stats[task_name]["success_nums"] += 1
             success_counter += 1
         else:
-            return success_counter
-    return success_counter
+            return success_counter, task_stats
+    return success_counter, task_stats
 
+def print_task_statistics(task_stats):
+    print(f"{'Task':<30} {'Nums':<10} {'Success Nums':<15} {'Success Rate':<15}")
+    for task, stats in task_stats.items():
+        success_rate = (stats["success_nums"] / stats["nums"] * 100) if stats["nums"] > 0 else 0
+        print(f"{task:<30} {stats['nums']:<10} {stats['success_nums']:<15} {success_rate:.1f}%")
 
 def rollout(env, model, task_oracle, subtask, val_annotations):
     obs = env.get_obs()
@@ -135,13 +152,13 @@ def rollout(env, model, task_oracle, subtask, val_annotations):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='configurating the extraction specifications')
     parser.add_argument('--ckpt_path', type=str,
-                        default="G:\\Master_Project\\Robot\\my_models/DDP_training/ckpt/best_model-second-ABC_D-ViT-B-16.pt")
-    parser.add_argument('--speed_factor', type=float, default=1.0)
+                        default="G:\\Master_Project\\Robot\\my_models/DDP_training/ckpt_D_D/best_model-second-D_D-SwinGLSA.pt")
+    parser.add_argument('--speed_factor', type=float, default=1)
     args = parser.parse_args()
 
     ckpt_path = args.ckpt_path
     speed_factor = args.speed_factor
-    checkpoint = torch.load(ckpt_path)
+    checkpoint = torch.load(ckpt_path, weights_only=False)
 
     loaded_config = dict()
     with open("config_path.json", "r") as f:

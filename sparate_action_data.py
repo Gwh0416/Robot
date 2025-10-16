@@ -50,7 +50,7 @@ def separate_data(dataset_name="ABCD_D", separate_mode="language"):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='configurating the extraction specifications')
-    parser.add_argument('--dataset_name', type=str, default="ABC_D")
+    parser.add_argument('--dataset_name', type=str, default="ABCD_D")
     parser.add_argument('--separate_mode', type=str, default="language",
                         help="only sparate the data with lanuage label")
     args = parser.parse_args()
