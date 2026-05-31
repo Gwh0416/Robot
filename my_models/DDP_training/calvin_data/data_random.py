@@ -35,14 +35,6 @@ class CalvinDataset(Dataset):
         self.test = test
         self.language_tokens = -1
 
-        self.depth_image_processor = transforms.Compose([
-            transforms.Resize(size=224, interpolation=transforms.InterpolationMode.BICUBIC, max_size=None,
-                              antialias=True),  # 调整大小
-            transforms.CenterCrop(size=(224, 224)),  # 中心裁剪
-            transforms.ToTensor(),  # 转换为张量
-            transforms.Normalize(mean=[0.5], std=[0.5])  # 使用适合深度图像的标准化（可以根据数据集进行调整）
-        ])
-
         import json
         loaded_config = dict()
         with open("../../config_path.json", "r") as f:
@@ -372,8 +364,7 @@ class CalvinDataset(Dataset):
                 rgb_gripper[i] = self.image_processor(rgb_gripper_i)
                 depth_static[i] = self.image_processor(depth_static_i)  # Process depth_static
                 depth_gripper[i] = self.image_processor(depth_gripper_i)
-                # depth_static[i] = self.depth_image_processor(depth_static_i)
-                # depth_gripper[i] = self.depth_image_processor(depth_gripper_i)
+
 
             padding_mask[i] = 0
             #frames[i]["rel_actions"][0:6] = np.around(frames[i]["rel_actions"][0:6] * 20)/20

@@ -16,12 +16,12 @@ if __name__ == "__main__":
         trainable = sum(p.numel() for p in module.parameters() if p.requires_grad)
         return total, trainable
 
-    # clip_vision_encoder_path: str = "ViT-L-14"
-    # clip_vision_encoder_pretrained: str = "./clip_ckpt/META-l14/metaclip_l14_fullcc2.5b.bin"
-    # clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
-    #     clip_vision_encoder_path, pretrained=clip_vision_encoder_pretrained
-    # )
-    # print(clip_encoder)
+    clip_vision_encoder_path: str = "ViT-L-14"
+    clip_vision_encoder_pretrained: str = "./clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
+    clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
+        clip_vision_encoder_path, pretrained=clip_vision_encoder_pretrained
+    )
+    print(clip_encoder)
     # total_visual, trainable_visual = count_params(clip_encoder.visual)
     # print(f"clip_encoder.visual total params: {total_visual} ({total_visual / 1e6:.3f}M)")
     # print(f"clip_encoder.visual trainable params: {trainable_visual} ({trainable_visual / 1e6:.3f}M)")

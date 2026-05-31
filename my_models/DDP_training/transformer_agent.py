@@ -16,11 +16,9 @@ from PIL import Image
 from ModalityFusioner import ModalityFusioner, LanguageConnecter
 # from ModalityFusioner_EVA import ModalityFusioner, LanguageConnecter
 # from ModalityFusioner_split import ModalityFusioner, LanguageConnecter
-# from diffusion_modules import ConditionalUnet1D
-# from diffusion_modules_Swin import ConditionalSwinUnet1D
-from diffusion_modules_Swin_GLSA import ConditionalSwinUnet1D
-# from diffusion_modules_Swin import MultiBranchSwinUnet1D
-# from DiT import ConditionalDiT1D
+from diffusion_modules import ConditionalUnet1D
+from diffusion_modules_Swin import ConditionalSwinUnet1D
+from DiT import ConditionalDiT1D
 from torch import nn
 import queue
 import copy
@@ -65,24 +63,6 @@ class GPTAgent(CalvinBaseModel):
             attn_drop=0.0,
             drop_path_rate=0.1,
         )
-        # branch_input_dims = {
-        #     "vision_static": 768,
-        #     "vision_gripper": 768,
-        #     "lang": 768
-        # }
-        # noise_pred_net = MultiBranchSwinUnet1D(
-        #     action_dim = action_dim,
-        #     branch_input_dims =branch_input_dims,
-        #     diffusion_step_embed_dim=256,
-        #     embed_dim=256,            # base channel dim
-        #     depths=[2, 2, 2],         # encoder depths (stages)
-        #     num_heads=[4, 8, 16],     # heads per stage
-        #     window_size=8,
-        #     mlp_ratio=4.0,
-        #     drop=0.0,
-        #     attn_drop=0.0,
-        #     drop_path_rate=0.1,
-        # )
         # noise_pred_net = ConditionalDiT1D(
         #     input_dim=action_dim,
         #     global_cond_dim=obs_dim * obs_horizon,
@@ -98,9 +78,9 @@ class GPTAgent(CalvinBaseModel):
         # )
 
         # create vision encoder
-        clip_vision_encoder_path: str = "ViT-B-32"
+        clip_vision_encoder_path: str = "ViT-B-16"
         clip_model, _, image_processor = open_clip.create_model_and_transforms(
-            clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/ViT-B-32/open_clip_pytorch_model.bin"
+            clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin"
         )
         vision_encoder = clip_model.visual
         self.clip_model = clip_model.to(self.device)
@@ -156,9 +136,62 @@ class GPTAgent(CalvinBaseModel):
         #torch.cuda.set_device(0)
 
         self.actor.cuda()
-
+        # print("layer_scale_vs:", self.actor['modality_fusioner'].layer_scale_vs)
+        # print("layer_scale_vg:", self.actor['modality_fusioner'].layer_scale_vg)
         total = sum(p.numel() for p in self.actor.parameters())
         print(f"model total params: {total} ({total / 1e6:.3f}M)")
+
+        from fvcore.nn import FlopCountAnalysis
+
+        self.actor.eval()
+        device = self.device
+
+        B = 1
+        obs_t = self.obs_horizon  # 2
+        pred_t = self.pred_horizon  # 16
+        C = 768  # obs_dim
+
+        # -------- 1) modality_fusioner FLOPs（一次）--------
+        rgb_statics = torch.randn(B, obs_t, 3, 224, 224, device=device)
+        rgb_grippers = torch.randn(B, obs_t, 3, 224, 224, device=device)
+        depth_statics = torch.randn(B, obs_t, 3, 224, 224, device=device)  # 你这里 depth 用 RGB 3 通道
+        depth_grippers = torch.randn(B, obs_t, 3, 224, 224, device=device)
+
+        # language_connecter 输入在你 step() 里是 text_feat（ViT-L-14 encode_text 输出）
+        # open_clip 的 encode_text 通常是 [B, embed_dim]，ViT-L-14 embed_dim=768（一般如此）
+        text_feat = torch.randn(B, 768, device=device)
+        language_x = self.actor["language_connecter"](text_feat)
+
+        with torch.no_grad():
+            # 先跑一次拿到 obs_cond（也确保形状正确）
+            obs_cond = self.actor["modality_fusioner"](rgb_statics, rgb_grippers, depth_statics, depth_grippers,
+                                                       language_x)
+
+            flops_fusion = FlopCountAnalysis(
+                self.actor["modality_fusioner"],
+                (rgb_statics, rgb_grippers, depth_statics, depth_grippers, language_x),
+            ).total()
+
+        print(f"[FLOPs] modality_fusioner: {flops_fusion / 1e9:.3f} GFLOPs (B={B})")
+
+        # -------- 2) noise_pred_net FLOPs（一次扩散步）--------
+        naction = torch.randn(B, pred_t, 7, device=device)
+        timestep = torch.tensor(0, device=device, dtype=torch.long)  # dummy timestep
+
+        with torch.no_grad():
+            flops_noise_net = FlopCountAnalysis(
+                self.actor["noise_pred_net"],
+                # 你的 ConditionalSwinUnet1D forward 是 noise_pred_net(sample=..., timestep=..., global_cond=...)
+                # fvcore 这里用“位置参数”更稳，所以按 forward 真实签名调整；如果它只收 kwargs，会需要 wrapper（见下方备注）
+                (naction, timestep, obs_cond),
+            ).total()
+
+        print(f"[FLOPs] noise_pred_net (per diffusion step): {flops_noise_net / 1e9:.3f} GFLOPs (B={B})")
+
+        # -------- 3) 整个推理（不含 scheduler.step 的少量开销）--------
+        total_infer_flops = flops_fusion + 10 * flops_noise_net
+        print(f"[FLOPs] step() approx total: {total_infer_flops / 1e9:.3f} GFLOPs "
+              f"(fusion + 10 * noise_net, B={B})")
 
         # print(torch.sigmoid(self.actor['modality_fusioner'].static_depth_weight_param))
         # print(torch.sigmoid(self.actor['modality_fusioner'].gripper_depth_weight_param))
@@ -187,12 +220,8 @@ class GPTAgent(CalvinBaseModel):
         self.num_diffusion_iters = 10
         self.noise_scheduler = DDPMScheduler(
             num_train_timesteps=self.num_diffusion_iters,
-            # the choise of beta schedule has big impact on performance
-            # we found squared cosine works the best
             beta_schedule='squaredcos_cap_v2',
-            # clip output to [-1,1] to improve stability
             clip_sample=True,
-            # our network predicts noise (instead of denoised action)
             prediction_type='epsilon'
         )
         

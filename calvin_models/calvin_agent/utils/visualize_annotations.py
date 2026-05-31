@@ -4,6 +4,7 @@ import cv2
 import hydra
 import matplotlib.pyplot as plt
 import numpy as np
+import torch
 from omegaconf import DictConfig
 from pytorch_lightning import seed_everything
 from sklearn.manifold import TSNE
@@ -52,10 +53,11 @@ def generate_single_seq_gif(seq_img, seq_length, imgs, idx, i, data):
 def generate_all_seq_gifs(data, dataset):
     imgs = []
     # fig = plt.figure()
-    for i, idx in enumerate(tqdm(data["info"]["indx"][:100])):
+    for i, idx in enumerate(tqdm(data["info"]["indx"][1:10])):
         seq_length = idx[1] - idx[0]
         dataset.max_window_size, dataset.min_window_size = seq_length, seq_length
         start = dataset.episode_lookup.tolist().index(idx[0])
+        print(dataset[start])
         seq_img = dataset[start]["rgb_obs"]["rgb_static"].numpy()
         # if 'lift' in data['language']['task'][i]:
         imgs = generate_single_seq_gif(seq_img, seq_length, imgs, idx, i, data)
@@ -64,7 +66,7 @@ def generate_all_seq_gifs(data, dataset):
 
 def load_data(cfg):
     seed_everything(cfg.seed)
-    data_module = hydra.utils.instantiate(cfg.datamodule, num_workers=4)
+    data_module = hydra.utils.instantiate(cfg.datamodule, num_workers=0)
     data_module.prepare_data()
     data_module.setup()
     dataset = data_module.train_dataloader()["vis"].dataset
@@ -116,7 +118,7 @@ def visualize_embeddings(data, with_text=True):
     plt.show()
 
 
-@hydra.main(config_path="../../conf", config_name="lang_ann.yaml")
+@hydra.main(config_path="G:\\Master_Project\\Robot\\calvin_models\\conf\\", config_name="lang_ann.yaml")
 def main(cfg: DictConfig) -> None:
     data, dataset_obj = load_data(cfg)
     # visualize_embeddings(data)

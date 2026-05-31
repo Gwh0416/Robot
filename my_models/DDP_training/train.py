@@ -138,8 +138,8 @@ def train(args):
     # 优化器（lr、weight_decay 改为从 args）
     optimizer = torch.optim.AdamW(
         params=model.parameters(),
-        lr=args.lr,
-        weight_decay=args.weight_decay
+        lr=2e-5,
+        weight_decay=1e-6
     )
 
     # Fabric setup

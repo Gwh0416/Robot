@@ -4,11 +4,8 @@ seed: 416
 
 training_mode: "second"
 dataset_name: "D_D"
-batch_size: 64
+batch_size: 8
 num_workers: 8
-shuffle: false
-pin_memory: true
-mixup_enabled: true
 
 diffusion_model: "Swin"
 pred_horizon: 16
@@ -19,11 +16,7 @@ action_dim: 7
 clip_vision_encoder_path: "ViT-B-16"
 clip_pretrained_path: "./clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin"
 
-num_epochs: 20
-lr: 2e-5
-weight_decay: 1e-6
-scheduler_name: "cosine"
-num_warmup_steps: 500
+num_epochs: 15
 
 save_name: "Swin"
 

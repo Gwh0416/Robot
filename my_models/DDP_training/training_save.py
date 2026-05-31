@@ -108,7 +108,7 @@ def train(args):
     #         raise ValueError("dataset_name error")
     # else:
     #     raise ValueError("Training Mode Error")
-    num_epochs = 20
+    num_epochs = 15
 
     # 数据集
     if training_mode in ("first", "second"):
@@ -369,7 +369,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='configurating the extraction specifications')
     parser.add_argument('--world_size', type=int, default=1, help="the number of GPUs in DDP training")
     parser.add_argument('--training_mode', type=str, default="second", help="only support 'first' and 'second'")
-    parser.add_argument('--dataset_name', type=str, default="ABCD_D")
+    parser.add_argument('--dataset_name', type=str, default="D_D")
     parser.add_argument('--checkpoint', type=str, default=None, help="the checkpoint path for second stage training (init)")
     parser.add_argument("--continue_ckpt", type=str, default=None, help="resume training from this checkpoint")
     parser.add_argument("--batch_size", type=int, default=16)

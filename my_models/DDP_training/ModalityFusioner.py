@@ -10,6 +10,455 @@ from DiT import ConditionalDiT1D
 from diffusion_modules_Swin import ConditionalSwinUnet1D
 # from diffusion_modules_Swin_GLSA import ConditionalSwinUnet1D
 
+
+
+
+# class ModalityFusioner(nn.Module):
+#     def __init__(self,
+#                  vision_encoder,
+#                  num_history=10,
+#                  ):
+#         super(ModalityFusioner, self).__init__()
+#         clip_dim = 768  # CLIP‑ViT‑B/32/16 的 hidden size
+#         self.language_x_dim = clip_dim
+#         self.vs_x_dim = clip_dim
+#         self.vg_x_dim = clip_dim
+#         self.num_v_token = 196 * 4  # 每帧 static/gripper 各49 token  ViT-B-16为196
+#         self.num_l_token = 1  # 现在只有 1 个全局文本 token
+#         self.decoder_dim = clip_dim
+#         self.num_history = num_history
+#
+#         # self.vision_encoder = vision_encoder
+#         # self.vision_encoder.output_tokens = True
+#         # self.vision_encoder.proj = None
+#         self.vision_encoder_rgb = vision_encoder
+#         self.vision_encoder_rgb.output_tokens = True
+#         self.vision_encoder_rgb.proj = None
+#
+#         self.vision_encoder_depth = vision_encoder
+#         self.vision_encoder_depth.output_tokens = True
+#         self.vision_encoder_depth.proj = None
+#
+#         # 只对视觉 tokens 加位置编码
+#         self.positional_encoding1 = PositionalEncoding(
+#             self.decoder_dim, dropout=0, max_len=self.num_v_token
+#         )
+#
+#         # decoder 层，把 language token(s) 当 tgt，视觉 tokens 当 memory
+#         layer = nn.TransformerDecoderLayer(
+#             d_model=self.decoder_dim, nhead=8,
+#             batch_first=True, dropout=0.1
+#         )
+#         self.modality_fusioner = nn.TransformerDecoder(layer, num_layers=2)
+#         self.global_1d_pool = nn.AdaptiveMaxPool1d(1)
+#
+#     def forward(self, rgb_static, rgb_gripper, depth_static, depth_gripper, language_x, *args, **kwargs):
+#         """
+#         rgb_static: [B, T, 3, 224, 224]
+#         rgb_gripper: [B, T, 3, 224, 224]
+#         depth_static: [B, T, 3, 224, 224]
+#         depth_gripper: [B, T, 3, 224, 224]
+#         """
+#         B, T, _, H, W = rgb_static.shape
+#         assert T == self.num_history
+#
+#         # flatten 时序维度，用同一个 vision encoder
+#         rs = rgb_static.view(B * T, 3, H, W)
+#         rg = rgb_gripper.view(B * T, 3, H, W)
+#         vs = self.vision_encoder_rgb(rs)[1]
+#         vg = self.vision_encoder_rgb(rg)[1]
+#
+#         ds = depth_static.view(B * T, 3, H, W)
+#         dg = depth_gripper.view(B * T, 3, H, W)
+#         vds = self.vision_encoder_depth(ds)[1]
+#         vdg = self.vision_encoder_depth(dg)[1]
+#
+#         v_x = torch.cat((vs, vg, vds, vdg), dim=1)
+#
+#         v_x = self.positional_encoding1(v_x)
+#
+#         # 处理 language token，添加时序维度后展平
+#         # print(language_x.shape)
+#         lang = language_x.unsqueeze(1).unsqueeze(2)
+#         lang = lang.repeat(1, T, 1, 1)
+#         # print(B , T, self.decoder_dim)
+#         lang = lang.view(B * T, 1, self.decoder_dim)
+#
+#         # TransformerDecoder: tgt=lang, memory=v_x
+#         x = self.modality_fusioner(tgt=lang, memory=v_x)
+#
+#         x = rearrange(x, "bt ln ld -> bt ld ln")
+#         x = self.global_1d_pool(x).squeeze(-1)
+#         x = x.view(B, T * self.decoder_dim)
+#         return x
+
+
+#
+#
+# class ModalityFusioner(nn.Module):
+#     def __init__(self,
+#                  vision_encoder,
+#                  num_history=10,
+#                  ):
+#         super(ModalityFusioner, self).__init__()
+#         clip_dim = 768  # CLIP‑ViT‑B/32/16 的 hidden size
+#         self.language_x_dim = clip_dim
+#         self.vs_x_dim = clip_dim
+#         self.vg_x_dim = clip_dim
+#         self.num_v_token = 196 * 2  # 每帧 static/gripper 各49 token  ViT-B-16为196
+#         self.num_l_token = 1  # 现在只有 1 个全局文本 token
+#         self.decoder_dim = clip_dim
+#         self.num_history = num_history
+#
+#         self.vision_encoder = vision_encoder
+#         self.vision_encoder.output_tokens = True
+#         self.vision_encoder.proj = None
+#
+#         # 只对视觉 tokens 加位置编码
+#         self.positional_encoding1 = PositionalEncoding(
+#             self.decoder_dim, dropout=0, max_len=self.num_v_token
+#         )
+#
+#         # decoder 层，把 language token(s) 当 tgt，视觉 tokens 当 memory
+#         layer = nn.TransformerDecoderLayer(
+#             d_model=self.decoder_dim, nhead=8,
+#             batch_first=True, dropout=0.1
+#         )
+#         self.modality_fusioner = nn.TransformerDecoder(layer, num_layers=2)
+#
+#         # 最后做一下 1D 全局池化
+#         self.global_1d_pool = nn.AdaptiveMaxPool1d(1)
+#
+#     def forward(self, rgb_static, rgb_gripper, depth_static, depth_gripper, language_x, *args, **kwargs):
+#         """
+#         rgb_static: [B, T, 3, 224, 224]
+#         rgb_gripper: [B, T, 3, 224, 224]
+#         depth_static: [B, T, 3, 224, 224]
+#         depth_gripper: [B, T, 3, 224, 224]
+#         """
+#         B, T, _, H, W = rgb_static.shape
+#         assert T == self.num_history
+#
+#         # flatten 时序维度，用同一个 vision encoder
+#         rs = rgb_static.view(B * T, 3, H, W)
+#         rg = rgb_gripper.view(B * T, 3, H, W)
+#         vs = self.vision_encoder(rs)[1]
+#         vg = self.vision_encoder(rg)[1]
+#
+#         v_x = torch.cat((vs, vg,), dim=1)
+#
+#         v_x = self.positional_encoding1(v_x)
+#
+#         # 处理 language token，添加时序维度后展平
+#         # print(language_x.shape)
+#         lang = language_x.unsqueeze(1).unsqueeze(2)
+#         lang = lang.repeat(1, T, 1, 1)
+#         # print(B , T, self.decoder_dim)
+#         lang = lang.view(B * T, 1, self.decoder_dim)
+#
+#         # TransformerDecoder: tgt=lang, memory=v_x
+#         x = self.modality_fusioner(tgt=lang, memory=v_x)
+#
+#         x = rearrange(x, "bt ln ld -> bt ld ln")
+#         x = self.global_1d_pool(x).squeeze(-1)
+#         x = x.view(B, T * self.decoder_dim)
+#         return x
+
+
+
+
+
+
+#
+# class ModalityFusioner(nn.Module):
+#     def __init__(self,
+#                  vision_encoder,
+#                  num_history=10,
+#                  ):
+#         super(ModalityFusioner, self).__init__()
+#         clip_dim = 768  # CLIP‑ViT‑B/32/16 的 hidden size
+#         self.language_x_dim = clip_dim
+#         self.vs_x_dim = clip_dim
+#         self.vg_x_dim = clip_dim
+#         self.num_v_token = 196 * 4  # 每帧 static/gripper 各49 token  ViT-B-16为196
+#         self.num_l_token = 1  # 现在只有 1 个全局文本 token
+#         self.decoder_dim = clip_dim
+#         self.num_history = num_history
+#
+#         # self.vision_encoder = vision_encoder
+#         # self.vision_encoder.output_tokens = True
+#         # self.vision_encoder.proj = None
+#
+#         self.vision_encoder_rgb = vision_encoder
+#         self.vision_encoder_rgb.output_tokens = True
+#         self.vision_encoder_rgb.proj = None
+#
+#         self.vision_encoder_depth = vision_encoder
+#         self.vision_encoder_depth.output_tokens = True
+#         self.vision_encoder_depth.proj = None
+#
+#         # 只对视觉 tokens 加位置编码
+#         self.positional_encoding1 = PositionalEncoding(
+#             self.decoder_dim, dropout=0, max_len=self.num_v_token
+#         )
+#
+#         # decoder 层，把 language token(s) 当 tgt，视觉 tokens 当 memory
+#         layer = nn.TransformerDecoderLayer(
+#             d_model=self.decoder_dim, nhead=8,
+#             batch_first=True, dropout=0.1
+#         )
+#         self.modality_fusioner = nn.TransformerDecoder(layer, num_layers=2)
+#
+#         # 最后做一下 1D 全局池化
+#         self.global_1d_pool = nn.AdaptiveMaxPool1d(1)
+#         # self.layer_scale_vs = nn.Parameter(1e-5 * torch.ones(clip_dim))
+#         # self.layer_scale_vg = nn.Parameter(1e-5 * torch.ones(clip_dim))
+#
+#
+#         self.rgb_static_attention = nn.MultiheadAttention(
+#             embed_dim=clip_dim,
+#             num_heads=8,
+#             dropout=0.1,
+#             batch_first=True
+#         )
+#
+#         self.rgb_gripper_attention = nn.MultiheadAttention(
+#             embed_dim=clip_dim,
+#             num_heads=8,
+#             dropout=0.1,
+#             batch_first=True
+#         )
+#
+#         self.depth_static_attention = nn.MultiheadAttention(
+#             embed_dim=clip_dim,
+#             num_heads=8,
+#             dropout=0.1,
+#             batch_first=True
+#         )
+#
+#         self.depth_gripper_attention = nn.MultiheadAttention(
+#             embed_dim=clip_dim,
+#             num_heads=8,
+#             dropout=0.1,
+#             batch_first=True
+#         )
+#
+#         #
+#         # # 融合投影层
+#         # self.fusion_proj = nn.Linear(2 * clip_dim, clip_dim)
+#         self.layer_norm_vs = nn.LayerNorm(clip_dim)
+#         self.layer_norm_vg = nn.LayerNorm(clip_dim)
+#         self.layer_norm_vds = nn.LayerNorm(clip_dim)
+#         self.layer_norm_vdg = nn.LayerNorm(clip_dim)
+#
+#
+#     def forward(self, rgb_static, rgb_gripper, depth_static, depth_gripper, language_x, *args, **kwargs):
+#         """
+#         rgb_static: [B, T, 3, 224, 224]
+#         rgb_gripper: [B, T, 3, 224, 224]
+#         depth_static: [B, T, 3, 224, 224]
+#         depth_gripper: [B, T, 3, 224, 224]
+#         """
+#         B, T, _, H, W = rgb_static.shape
+#         assert T == self.num_history
+#
+#         # flatten 时序维度，用同一个 vision encoder
+#         rs = rgb_static.view(B * T, 3, H, W)
+#         rg = rgb_gripper.view(B * T, 3, H, W)
+#         vs = self.vision_encoder_rgb(rs)[1]
+#         vg = self.vision_encoder_rgb(rg)[1]
+#
+#         ds = depth_static.view(B * T, 3, H, W)
+#         dg = depth_gripper.view(B * T, 3, H, W)
+#         vds = self.vision_encoder_depth(ds)[1]
+#         vdg = self.vision_encoder_depth(dg)[1]
+#
+#
+#         # 交叉注意力，加权add
+#         # static
+#         vs_q, _ = self.rgb_static_attention(query=vs, key=vds, value=vds)
+#
+#         vs_q = torch.add(vs_q, vs)
+#         vs_q = self.layer_norm_vs(vs_q)
+#         vds_q, _ = self.depth_static_attention(query=vds, key=vs, value=vs)
+#         # vs_fused = torch.add(vs_q, vds_q)
+#         vds_q = torch.add(vds_q, vds)
+#         vds_q = self.layer_norm_vds(vds_q)
+#
+#         # gripper
+#         vg_q, _ = self.rgb_gripper_attention(query=vg, key=vdg, value=vdg)
+#         vg_q = torch.add(vg_q, vg)
+#         vg_q = self.layer_norm_vg(vg_q)
+#         vdg_q, _ = self.depth_gripper_attention(query=vdg, key=vg, value=vg)
+#         # vg_fused = torch.add(vg_q, vdg_q)
+#         vdg_q = torch.add(vdg_q, vdg)
+#         vdg_q = self.layer_norm_vdg(vdg_q)
+#
+#         # vs_add = self.layer_norm_vs(vs + vs_fused * self.layer_scale_vs)
+#         # vg_add = self.layer_norm_vg(vg + vg_fused * self.layer_scale_vg)
+#         # v_x = torch.cat((vs_add, vg_add), dim=1)
+#         v_x = torch.cat((vs_q, vg_q, vds_q, vdg_q), dim=1)
+#
+#         v_x = self.positional_encoding1(v_x)
+#
+#         # 处理 language token，添加时序维度后展平
+#         # print(language_x.shape)
+#         lang = language_x.unsqueeze(1).unsqueeze(2)
+#         lang = lang.repeat(1, T, 1, 1)
+#         # print(B , T, self.decoder_dim)
+#         lang = lang.view(B * T, 1, self.decoder_dim)
+#
+#         # TransformerDecoder: tgt=lang, memory=v_x
+#         x = self.modality_fusioner(tgt=lang, memory=v_x)
+#
+#         x = rearrange(x, "bt ln ld -> bt ld ln")
+#         x = self.global_1d_pool(x).squeeze(-1)
+#         x = x.view(B, T * self.decoder_dim)
+#         return x
+
+
+
+
+
+
+
+# class ModalityFusioner(nn.Module):
+#     def __init__(self,
+#                  vision_encoder,
+#                  num_history=10,
+#                  ):
+#         super(ModalityFusioner, self).__init__()
+#         clip_dim = 768  # CLIP‑ViT‑B/32/16 的 hidden size
+#         self.language_x_dim = clip_dim
+#         self.vs_x_dim = clip_dim
+#         self.vg_x_dim = clip_dim
+#         self.num_v_token = 196 * 2  # 每帧 static/gripper 各49 token  ViT-B-16为196
+#         self.num_l_token = 1  # 现在只有 1 个全局文本 token
+#         self.decoder_dim = clip_dim
+#         self.num_history = num_history
+#
+#         # self.vision_encoder = vision_encoder
+#         # self.vision_encoder.output_tokens = True
+#         # self.vision_encoder.proj = None
+#
+#         self.vision_encoder_rgb = vision_encoder
+#         self.vision_encoder_rgb.output_tokens = True
+#         self.vision_encoder_rgb.proj = None
+#
+#         self.vision_encoder_depth = vision_encoder
+#         self.vision_encoder_depth.output_tokens = True
+#         self.vision_encoder_depth.proj = None
+#
+#         # 只对视觉 tokens 加位置编码
+#         self.positional_encoding1 = PositionalEncoding(
+#             self.decoder_dim, dropout=0, max_len=self.num_v_token
+#         )
+#
+#         # decoder 层，把 language token(s) 当 tgt，视觉 tokens 当 memory
+#         layer = nn.TransformerDecoderLayer(
+#             d_model=self.decoder_dim, nhead=8,
+#             batch_first=True, dropout=0.1
+#         )
+#         self.modality_fusioner = nn.TransformerDecoder(layer, num_layers=2)
+#
+#         # 最后做一下 1D 全局池化
+#         self.global_1d_pool = nn.AdaptiveMaxPool1d(1)
+#         self.layer_scale_vs = nn.Parameter(1e-5 * torch.ones(clip_dim))
+#         self.layer_scale_vg = nn.Parameter(1e-5 * torch.ones(clip_dim))
+#
+#
+#         self.rgb_static_attention = nn.MultiheadAttention(
+#             embed_dim=clip_dim,
+#             num_heads=8,
+#             dropout=0.1,
+#             batch_first=True
+#         )
+#
+#         self.rgb_gripper_attention = nn.MultiheadAttention(
+#             embed_dim=clip_dim,
+#             num_heads=8,
+#             dropout=0.1,
+#             batch_first=True
+#         )
+#
+#         self.depth_static_attention = nn.MultiheadAttention(
+#             embed_dim=clip_dim,
+#             num_heads=8,
+#             dropout=0.1,
+#             batch_first=True
+#         )
+#
+#         self.depth_gripper_attention = nn.MultiheadAttention(
+#             embed_dim=clip_dim,
+#             num_heads=8,
+#             dropout=0.1,
+#             batch_first=True
+#         )
+#
+#         #
+#         # # 融合投影层
+#         # self.fusion_proj = nn.Linear(2 * clip_dim, clip_dim)
+#         self.layer_norm_vs = nn.LayerNorm(clip_dim)
+#         self.layer_norm_vg = nn.LayerNorm(clip_dim)
+#
+#
+#     def forward(self, rgb_static, rgb_gripper, depth_static, depth_gripper, language_x, *args, **kwargs):
+#         """
+#         rgb_static: [B, T, 3, 224, 224]
+#         rgb_gripper: [B, T, 3, 224, 224]
+#         depth_static: [B, T, 3, 224, 224]
+#         depth_gripper: [B, T, 3, 224, 224]
+#         """
+#         B, T, _, H, W = rgb_static.shape
+#         assert T == self.num_history
+#
+#         # flatten 时序维度，用同一个 vision encoder
+#         rs = rgb_static.view(B * T, 3, H, W)
+#         rg = rgb_gripper.view(B * T, 3, H, W)
+#         vs = self.vision_encoder_rgb(rs)[1]
+#         vg = self.vision_encoder_rgb(rg)[1]
+#
+#         ds = depth_static.view(B * T, 3, H, W)
+#         dg = depth_gripper.view(B * T, 3, H, W)
+#         vds = self.vision_encoder_depth(ds)[1]
+#         vdg = self.vision_encoder_depth(dg)[1]
+#
+#
+#         # 交叉注意力，加权add
+#         # static
+#         vs_q, _ = self.rgb_static_attention(query=vs, key=vds, value=vds)
+#         vds_q, _ = self.depth_static_attention(query=vds, key=vs, value=vs)
+#         vs_fused = torch.add(vs_q, vds_q)
+#
+#         # gripper
+#         vg_q, _ = self.rgb_gripper_attention(query=vg, key=vdg, value=vdg)
+#         vdg_q, _ = self.depth_gripper_attention(query=vdg, key=vg, value=vg)
+#         vg_fused = torch.add(vg_q, vdg_q)
+#
+#         vs_add = self.layer_norm_vs(vs + vs_fused * self.layer_scale_vs)
+#         vg_add = self.layer_norm_vg(vg + vg_fused * self.layer_scale_vg)
+#         v_x = torch.cat((vs_add, vg_add), dim=1)
+#
+#         v_x = self.positional_encoding1(v_x)
+#
+#         # 处理 language token，添加时序维度后展平
+#         # print(language_x.shape)
+#         lang = language_x.unsqueeze(1).unsqueeze(2)
+#         lang = lang.repeat(1, T, 1, 1)
+#         # print(B , T, self.decoder_dim)
+#         lang = lang.view(B * T, 1, self.decoder_dim)
+#
+#         # TransformerDecoder: tgt=lang, memory=v_x
+#         x = self.modality_fusioner(tgt=lang, memory=v_x)
+#
+#         x = rearrange(x, "bt ln ld -> bt ld ln")
+#         x = self.global_1d_pool(x).squeeze(-1)
+#         x = x.view(B, T * self.decoder_dim)
+#         return x
+
+
+
+
 class ModalityFusioner(nn.Module):
     def __init__(self,
                  vision_encoder,
@@ -20,7 +469,7 @@ class ModalityFusioner(nn.Module):
         self.language_x_dim = clip_dim
         self.vs_x_dim = clip_dim
         self.vg_x_dim = clip_dim
-        self.num_v_token = 49 * 2  # 每帧 static/gripper 各49 token  ViT-B-16为196
+        self.num_v_token = 196 * 2  # 每帧 static/gripper 各49 token  ViT-B-16为196
         self.num_l_token = 1  # 现在只有 1 个全局文本 token
         self.decoder_dim = clip_dim
         self.num_history = num_history

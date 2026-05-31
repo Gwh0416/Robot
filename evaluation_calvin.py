@@ -1,7 +1,10 @@
+import time
 from pathlib import Path
 from omegaconf import OmegaConf
 import hydra
 import json
+
+from benchmark_agent import make_dummy_obs, benchmark_agent
 from calvin_agent.evaluation.multistep_sequences import get_sequences
 from calvin_agent.evaluation.utils import (
     collect_plan,
@@ -32,6 +35,44 @@ NUM_SEQUENCES = 1000
 observation_sapce = {'rgb_obs': ['rgb_static', 'rgb_gripper'], 'depth_obs': [], 'state_obs': ['robot_obs'],
                      'actions': ['rel_actions'], 'language': ['language']}
 
+
+class StepTimer:
+    def __init__(self, use_cuda=True):
+        self.use_cuda = use_cuda and torch.cuda.is_available()
+        self.times_ms = []
+
+        if self.use_cuda:
+            self.starter = torch.cuda.Event(enable_timing=True)
+            self.ender = torch.cuda.Event(enable_timing=True)
+
+    def tic(self):
+        if self.use_cuda:
+            torch.cuda.synchronize()
+            self.starter.record()
+        else:
+            self.t0 = time.perf_counter()
+
+    def toc(self):
+        if self.use_cuda:
+            self.ender.record()
+            torch.cuda.synchronize()
+            self.times_ms.append(self.starter.elapsed_time(self.ender))
+        else:
+            t1 = time.perf_counter()
+            self.times_ms.append((t1 - self.t0) * 1000.0)
+
+    def summary(self):
+        arr = np.array(self.times_ms, dtype=np.float64)
+        if arr.size == 0:
+            return {}
+        return {
+            "n_steps": int(arr.size),
+            "lat_ms_mean": float(arr.mean()),
+            "lat_ms_p50": float(np.percentile(arr, 50)),
+            "lat_ms_p95": float(np.percentile(arr, 95)),
+        }
+
+
 def make_env(dataset_path):
     val_folder = Path(dataset_path) / "validation"
     env = get_env(val_folder, show_gui=True)
@@ -49,6 +90,10 @@ def eval_one_epoch_calvin(checkpoint, dataset_path, calvin_conf_path, speed_fact
         from my_models.DDP_training.transformer_agent import GPTAgent
         # from my_models.DDP_training.transformer_agent_DPM import GPTAgent
         agent_model = GPTAgent(checkpoint, speed_factor)
+        obs = make_dummy_obs(hw=(224, 224), chw=False)  # 建议 HWC uint8
+        stats = benchmark_agent(agent_model, obs, language="open the drawer", iters=200, warmup=20, reset_each_iter=False)
+        print(stats)
+        agent_model.reset()
 
     evaluate_policy(agent_model, env, calvin_conf_path)
 
@@ -152,7 +197,7 @@ def rollout(env, model, task_oracle, subtask, val_annotations):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='configurating the extraction specifications')
     parser.add_argument('--ckpt_path', type=str,
-                        default="G:\\Master_Project\\Robot\\my_models/DDP_training/ckpt_D_D/best_model-second-D_D-SwinGLSA.pt")
+                        default="G:\\Master_Project\\Robot\\my_models/DDP_training/ckpt_ABC_D/best_model-second-ABC_D-Swin.pt")
     parser.add_argument('--speed_factor', type=float, default=1)
     args = parser.parse_args()
 
