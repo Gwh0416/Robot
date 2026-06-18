@@ -9,13 +9,12 @@ from calvin_agent.models.calvin_base_model import CalvinBaseModel
 import torch
 import numpy as np
 import cv2 as cv
-from my_utils import lang_to_embed, remove_prefix
-import sys
+from my_models.DDP_training.models.common.my_utils import lang_to_embed, remove_prefix
 import open_clip
 from PIL import Image
-from ModalityFusioner import ModalityFusioner, LanguageConnecter
-from diffusion_modules_Swin import ConditionalSwinUnet1D
-from DiT import ConditionalDiT1D
+from my_models.DDP_training.models.fusion.ModalityFusioner import ModalityFusioner, LanguageConnecter
+from my_models.DDP_training.models.diffusion.diffusion_modules_Swin import ConditionalSwinUnet1D
+from my_models.DDP_training.models.diffusion.DiT import ConditionalDiT1D
 from torch import nn
 import queue
 import copy

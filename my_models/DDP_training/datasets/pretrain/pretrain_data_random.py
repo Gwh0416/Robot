@@ -10,8 +10,8 @@ from transformers import BertModel, BertTokenizer
 import cv2 as cv
 import random
 import torchvision.transforms as transforms
-from data_enhence import AddPepperNoise, AddResizeCrop, AddRotation, EnhenceSequence, AddAffine, QuadrantShuffle
-from data_enhence import MySequenceAffine, MySequenceColorJitter, MySequenceRanResizedCrop, KeepCriticalColor
+from my_models.DDP_training.datasets.calvin.data_enhence import AddPepperNoise, AddResizeCrop, AddRotation, EnhenceSequence, AddAffine, QuadrantShuffle
+from my_models.DDP_training.datasets.calvin.data_enhence import MySequenceAffine, MySequenceColorJitter, MySequenceRanResizedCrop, KeepCriticalColor
 import open_clip
 import copy
 import pickle

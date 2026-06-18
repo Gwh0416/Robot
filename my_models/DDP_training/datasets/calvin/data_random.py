@@ -12,8 +12,8 @@ from transformers import BertModel, BertTokenizer
 import cv2 as cv
 import random
 import torchvision.transforms as transforms
-from calvin_data.data_enhence import AddPepperNoise
-from calvin_data.data_enhence import MySequenceColorJitter, KeepCriticalColor
+from .data_enhence import AddPepperNoise
+from .data_enhence import MySequenceColorJitter, KeepCriticalColor
 import open_clip
 import copy
 import pickle
@@ -37,7 +37,8 @@ class CalvinDataset(Dataset):
 
         import json
         loaded_config = dict()
-        with open("../../config_path.json", "r") as f:
+        config_path = Path(__file__).resolve().parents[4] / "config_path.json"
+        with open(config_path, "r") as f:
             loaded_config = json.load(f)
 
         clip_vision_encoder_path: str = "ViT-L-14"
@@ -383,5 +384,4 @@ class CalvinDataset(Dataset):
         action_space = {"rel_actions": rel_actions}
 
         return observe_space, task, language_x, padding_mask, action_space
-
 

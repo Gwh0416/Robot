@@ -87,8 +87,8 @@ def eval_one_epoch_calvin(checkpoint, dataset_path, calvin_conf_path, speed_fact
     model_type = "second"
 
     if model_type == "second":
-        from my_models.DDP_training.transformer_agent import GPTAgent
-        # from my_models.DDP_training.transformer_agent_DPM import GPTAgent
+        from my_models.DDP_training.inference.transformer_agent import GPTAgent
+        # from my_models.DDP_training.inference.transformer_agent_DPM import GPTAgent
         agent_model = GPTAgent(checkpoint, speed_factor)
         obs = make_dummy_obs(hw=(224, 224), chw=False)  # 建议 HWC uint8
         stats = benchmark_agent(agent_model, obs, language="open the drawer", iters=200, warmup=20, reset_each_iter=False)

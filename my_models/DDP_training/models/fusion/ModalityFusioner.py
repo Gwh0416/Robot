@@ -2,12 +2,12 @@ import torch
 from diffusers import DDPMScheduler
 from torch import nn
 
-from diffusion_modules import ConditionalUnet1D
-from positional_encoding import PositionalEncoding
+from my_models.DDP_training.models.diffusion.diffusion_modules import ConditionalUnet1D
+from my_models.DDP_training.models.common.positional_encoding import PositionalEncoding
 from einops import rearrange, repeat
-from src.helpers import PerceiverResampler
-from DiT import ConditionalDiT1D
-from diffusion_modules_Swin import ConditionalSwinUnet1D
+from my_models.DDP_training.models.common.src.helpers import PerceiverResampler
+from my_models.DDP_training.models.diffusion.DiT import ConditionalDiT1D
+from my_models.DDP_training.models.diffusion.diffusion_modules_Swin import ConditionalSwinUnet1D
 # from diffusion_modules_Swin_GLSA import ConditionalSwinUnet1D
 
 
@@ -720,4 +720,3 @@ class DiffusionActionModel(nn.Module):
             noisy_actions, timesteps, global_cond=obs_cond
         )
         return noise_pred, noise
-
