@@ -23,7 +23,12 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from my_models.DDP_training.datasets.calvin.data_enhence import my_mixup
 from my_models.DDP_training.datasets.calvin.data_random import CalvinDataset
-from my_models.DDP_training.models.fusion.ModalityFusioner import DiffusionActionModel
+from my_models.DDP_training.models.fusion.ModalityFusioner import (
+    DEFAULT_FUSION_MODE,
+    FUSION_MODES,
+    DiffusionActionModel,
+    resolve_fusion_mode,
+)
 from my_models.DDP_training.models.common.my_utils import get_parameter_number, remove_prefix
 
 torch.set_float32_matmul_precision('medium')
@@ -117,6 +122,7 @@ def train(args):
             action_dim=action_dim,
             have_connector=True if training_mode == "second" else False,
             diffusion_model=args.diffusion_model,
+            fusion_mode=args.fusion_mode,
         )
 
         if training_mode == "first":
@@ -131,6 +137,7 @@ def train(args):
 
         if training_mode == "second" and args.continue_ckpt is None and args.checkpoint is not None:
             checkpoint = fabric.load(args.checkpoint)
+            resolve_fusion_mode(args.fusion_mode, checkpoint)
             model_state_dict = remove_prefix(checkpoint['model_state_dict'])
             msg0 = model.load_state_dict(model_state_dict, strict=False)
             model.requires_grad_(True)
@@ -172,6 +179,7 @@ def train(args):
     if args.continue_ckpt is not None:
         print("loading checkpoint for resume training...")
         checkpoint = fabric.load(args.continue_ckpt)
+        resolve_fusion_mode(args.fusion_mode, checkpoint)
         model_state_dict = remove_prefix(checkpoint['model_state_dict'])
         missing_unexpected = model.load_state_dict(model_state_dict, strict=False)
         print(f"[INFO] Loaded model. missing/unexpected: {missing_unexpected}")
@@ -288,6 +296,7 @@ def train(args):
                 'best_loss': best_loss,
                 'rng_state': save_rng_state(),
                 'save_time': datetime.strftime(datetime.now(), '%Y-%m-%d %H:%M:%S'),
+                'fusion_mode': args.fusion_mode,
             }
             ckpt_payload.update(scheduler_meta)
             # 如需保存 last：取消注释
@@ -323,6 +332,11 @@ if __name__ == "__main__":
     parser.add_argument("--num_workers", type=int, default=6)
     parser.add_argument("--save_name", type=str, default="exp")
     parser.add_argument("--diffusion_model", type=str, default="Swin")
+    parser.add_argument(
+        "--fusion_mode",
+        choices=FUSION_MODES,
+        default=DEFAULT_FUSION_MODE,
+    )
 
     # 新增：训练/优化/调度相关
     parser.add_argument("--num_epochs", type=int, default=20)

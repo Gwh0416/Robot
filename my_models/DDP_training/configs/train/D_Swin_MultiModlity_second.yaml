@@ -8,6 +8,7 @@ batch_size: 8
 num_workers: 8
 
 diffusion_model: "Swin"
+fusion_mode: "gated_cross_attention"
 pred_horizon: 16
 obs_horizon: 2
 action_horizon: 7
@@ -21,4 +22,3 @@ num_epochs: 15
 save_name: "Swin"
 
 checkpoint: "./ckpt_D_D/best_model-first-D_D-Swin.pt"
-

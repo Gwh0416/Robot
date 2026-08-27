@@ -20,6 +20,7 @@ import psutil
 import threading
 
 from preprocessing_val_language import preprocessing_val_languages_clip
+from my_models.DDP_training.models.fusion.ModalityFusioner import FUSION_MODES
 
 
 EP_LEN = 360
@@ -144,11 +145,17 @@ class ResourceMonitor:
         return out
 
 
-def eval_one_epoch_calvin(checkpoint, dataset_path, calvin_conf_path, speed_factor):
+def eval_one_epoch_calvin(
+    checkpoint,
+    dataset_path,
+    calvin_conf_path,
+    speed_factor,
+    fusion_mode=None,
+):
     env = make_env(dataset_path)
 
-    from my_models.DDP_training.transformer_agent import GPTAgent
-    agent_model = GPTAgent(checkpoint, speed_factor)
+    from my_models.DDP_training.inference.transformer_agent import GPTAgent
+    agent_model = GPTAgent(checkpoint, speed_factor, fusion_mode=fusion_mode)
 
     results = evaluate_policy(agent_model, env, calvin_conf_path)
     return results
@@ -283,6 +290,7 @@ if __name__ == "__main__":
     parser.add_argument('--num_sequences', type=int, default=100, help="how many sequences to evaluate")
     parser.add_argument('--ep_len', type=int, default=360, help="max env steps per subtask rollout")
     parser.add_argument('--monitor_interval', type=float, default=0.05, help="resource sampling interval (seconds)")
+    parser.add_argument('--fusion_mode', choices=FUSION_MODES, default=None)
     args = parser.parse_args()
 
     NUM_SEQUENCES = args.num_sequences
@@ -290,6 +298,7 @@ if __name__ == "__main__":
 
     ckpt_path = args.ckpt_path
     speed_factor = args.speed_factor
+    fusion_mode = args.fusion_mode
 
     checkpoint = torch.load(ckpt_path, weights_only=False)
 
@@ -303,4 +312,10 @@ if __name__ == "__main__":
     np.random.seed(0)
 
     with torch.no_grad():
-        eval_one_epoch_calvin(checkpoint, dataset_path, calvin_conf_path, speed_factor)
+        eval_one_epoch_calvin(
+            checkpoint,
+            dataset_path,
+            calvin_conf_path,
+            speed_factor,
+            fusion_mode,
+        )

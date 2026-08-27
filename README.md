@@ -1,126 +1,290 @@
 # RoboBERT
-This is the official implementation of RoboBERT, which is a novel end-to-end multiple-modality robotic operations training framework. It allows an instruction-following agent, switching the policy by natural language input. The model itself is an extension or improvement of the traditional CNN-based diffusion policy, adding some creative training methods. For examples, two-stage training separates learning of different modalities; data-augmentation reduces the reliance of extra data, etc. The training framework has been tested on changllenging CALVIN benchmark and get the SOTA comparing to models without using large pretraining or extra dataset on ABCD -> D. Additionally, it also only use the trajectories with language labels. Based on these reasons, the model is much more easily to train. The repository shows the training/testing source code for repeative experiments. If you want to learn more about this work, please check our [paper](https://arxiv.org/abs/2502.07837). Thank you!
 
-## 	:eyes: Model Features
+RoboBERT 是一个面向 CALVIN 长时序机器人操作任务的端到端多模态策略框架。模型接收静态相机、夹爪相机、深度图和自然语言指令，通过多模态融合网络生成扩散策略的条件表示，再预测连续机器人动作。
 
-The structure of the model is the combination of cross-attention and diffusion policy. The BERT and ViT plays the role of preprocessing of input modalities. The resulted vectors will be amalgamated and compressed into one token by cross-attention and max pooling. The token is the denoising condition for diffusion policy.
-<div align="center">
-  <img src="assets/f1.png" width="80%"/>
-</div>
+项目采用两阶段训练：
 
-For reducing the learning difficulties, the NLP task and action task will be studied in different stages. For fisrt stage like (a) in following graph, we use the simple and stable label for the same categories task like a warm-up. In the second stage like (b), we will use the completed natural language label to train.
+1. 第一阶段（`first`）：使用稳定、标准化的任务描述学习视觉与动作之间的基础映射。
+2. 第二阶段（`second`）：加载第一阶段 checkpoint，使用更丰富的自然语言表达继续训练。
 
-<div align="center">
-  <img src="assets/two-stage.png" width="60%"/>
-</div>
+论文：[RoboBERT](https://arxiv.org/abs/2502.07837)
 
-The data augmentation is quite important whe using the limited data for end-to-end training. The various data augmentation techiques are employed and demonstrated as follows. (a) are common techiques for CV tasks. (b) is mixup for robotic task. It worthy noting that not all data augmentations have the positive effect to the model like translation. In the latest experiment, Mixup is only applied during the training of subset ABC_D because mixup don't have an evident improvement for ABCD_D subset but it improve a lot for ABC_D subset. It always needs more epoches to get the best results so we don't use it for ABCD_D.
+![模型结构](assets/f1.png)
 
-<div align="center">
-  <img src="assets/augmentation.png" width="65%"/>
-</div>
+![两阶段训练](assets/two-stage.png)
 
+## 当前代码结构
 
-## :technologist: Usage
-Although the project and related libraries have been confirmed to run successfully on Windows, it is found that some libraries like Pyhash is difficult to compile and some performance loss for the model may also occurr on Windows, Linux is strongly recommended.
+```text
+.
+├── config_path.json                         # 数据集和动作缓存路径
+├── evaluation_calvin.py                     # 标准 CALVIN 评测入口
+├── eval_calvin_with_time.py                 # 带延迟和资源统计的评测入口
+├── sparate_action_data.py                   # 从 CALVIN 数据中提取动作缓存
+├── calvin_agent/                            # CALVIN agent 代码
+├── calvin_models/                           # CALVIN 配置与可安装包
+└── my_models/DDP_training/
+    ├── configs/train/                       # 训练 YAML
+    ├── datasets/calvin/                     # CALVIN Dataset 与数据增强
+    ├── inference/                           # 推理 Agent
+    ├── models/
+    │   ├── common/                          # 公共模型组件
+    │   ├── diffusion/                       # 扩散模型
+    │   └── fusion/                          # 多模态融合与训练模型
+    ├── runners/train.py                     # 当前唯一主训练程序
+    └── train.sh                             # 两阶段训练启动脚本
+```
 
-### :cd: Downloading Dataset and Pertraining
-Please downloading the dataset on [CALVIN](https://github.com/mees/calvin) and BERT encoder on [BERT](https://huggingface.co/google-bert/bert-base-uncased/tree/main). 
+`legacy/` 保存旧训练实现，`experiments/` 保存实验代码，二者都不是当前主链路。
 
-### :wave: Cloning this Repository and Configurating Environment
+## 三个核心入口
+
+### `my_models/DDP_training/runners/train.py`
+
+当前主训练程序，负责：
+
+- 从命令行参数和 YAML 读取训练配置；
+- 创建 CLIP 图像处理器和视觉编码器；
+- 构建 `CalvinDataset` 与 DataLoader；
+- 构建 `DiffusionActionModel`；
+- 执行第一阶段或第二阶段训练；
+- 恢复模型、优化器、学习率调度器和随机数状态；
+- 写入 TensorBoard 日志并保存最佳 checkpoint。
+
+核心调用链：
+
+```text
+runners/train.py
+  ├── datasets/calvin/data_random.py::CalvinDataset
+  └── models/fusion/ModalityFusioner.py::DiffusionActionModel
+```
+
+第一阶段会冻结大部分视觉编码器，只训练指定视觉层和策略网络。第二阶段通过配置中的 `checkpoint` 加载第一阶段权重；`continue_ckpt` 用于恢复一次已中断的训练，两者语义不同。
+
+### `evaluation_calvin.py`
+
+标准评测入口，负责：
+
+- 加载训练 checkpoint；
+- 创建 CALVIN validation 环境；
+- 创建 `inference/transformer_agent.py::GPTAgent`；
+- 先执行一次独立的 Agent 性能基准测试；
+- 在 CALVIN 多步任务序列上执行 rollout；
+- 输出每类任务成功率和连续完成 1 至 5 个任务的比例。
+
+该脚本当前固定使用：
+
+- `task_ABC_D` validation 数据；
+- `EP_LEN = 360`；
+- `NUM_SEQUENCES = 1000`；
+- GUI 环境，并在正式评测前等待回车。
+
+### `eval_calvin_with_time.py`
+
+性能分析版评测入口。评测逻辑与 `evaluation_calvin.py` 接近，但额外统计：
+
+- `model.step()` 的平均、P50 和 P95 延迟；
+- 每秒策略步数；
+- CPU RSS 内存的平均值和峰值；
+- PyTorch 视角下 GPU allocated/reserved 内存的平均值和峰值。
+
+它支持通过 `--num_sequences` 和 `--ep_len` 缩小评测规模，适合性能回归测试，不应替代标准成功率评测。
+
+评测会优先读取 checkpoint 中保存的 `fusion_mode`。旧 checkpoint 没有该字段时，默认使用 `gated_cross_attention`，也可以通过 `--fusion_mode` 显式指定。
+
+虽然脚本声明了 `--monitor_interval`，当前监控器仍固定使用 `0.05` 秒采样间隔。
+
+## 环境准备
+
+推荐使用 Linux、NVIDIA GPU 和 CUDA 11.8。根依赖与 `calvin_models/requirements.txt` 对 PyTorch 的版本约束不一致，不要在同一环境中无条件安装两份 requirements。
+
+以根目录依赖为基准：
+
 ```bash
-git clone https://github.com/PeterWangsicheng/RoboBERT
-cd RoboBERT
-conda create --name RoboBERT python=3.8
-conda activate RoboBERT
+conda create -n robobert python=3.8
+conda activate robobert
+
 pip install -r requirements.txt
+pip install -e ./calvin_models --no-deps
+pip install open_clip_torch tensorboardX psutil fvcore lightning
 ```
-Then, modifing the pathes in ```config_path.json```, replacing pathes of CALVIN dataset and BERT as where they are in your computer.
 
-### :family_man_boy: Extracting the Actions from Dataset
-Because the training reads actions data, which is not very large in total, but more frequently than image data. It can reduce the I/O frequency and extend the harddisk life if all the action data can be restored in RAM before training cycle. We have created a script sparating or extracting the actions data individually from original CALVIN dataset and restoring into a pkl file called    ```dataset_wo_image_{dataset_name}.pkl ```.
+实际 CUDA、PyTorch 和 torchvision 版本必须与机器驱动匹配。
+
+## 数据准备
+
+从 [CALVIN](https://github.com/mees/calvin) 下载数据集，并确保目录结构类似：
+
+```text
+/path/to/CALVIN-data/
+├── task_ABC_D/
+│   ├── training/
+│   └── validation/
+├── task_ABCD_D/
+└── task_D_D/
+```
+
+在仓库根目录创建或修改 `config_path.json`：
+
+```json
+{
+  "CALVIN_dataset_path": "/path/to/CALVIN-data/",
+  "dataset_wo_image_path": "/path/to/dataset_wo_image/"
+}
+```
+
+当前 Dataset 使用字符串拼接路径，因此这两个路径应以 `/` 结尾。
+
+训练会从原始 CALVIN 文件读取图像，从独立 pickle 文件读取动作。先生成动作缓存：
 
 ```bash
-python sparate_action_data.py --dataset_name ABCD_D --sparate_mode language
+python sparate_action_data.py \
+  --dataset_name D_D \
+  --separate_mode language
 ```
-```--sparate_mode language``` means only sparate the trajectories with language labels. During the training, the RGB observations and actions are read from original CALVIN and extracted file respectively. 
 
-You can also directly download the .pkl file we have prepared [ABC_D](https://drive.google.com/file/d/1Lplb7nAVspYo9wBsEk5axbF3_IULhekx/view?usp=sharing) and [ABCD_D](https://drive.google.com/file/d/1fQb2R0r9s2kfpa_M3FHXSV3KDWOFa9G5/view?usp=sharing).
+输出文件为：
 
-Whatever which methods, you need modify the ```dataset_wo_image_path``` path in ```config_path.json``` to the path containing the corresponding pkl files. 
+```text
+/path/to/dataset_wo_image/dataset_wo_image_D_D.pkl
+```
 
-### :weight_lifting_man: Training the Model
-After all the files mentioned are prepared and their pathes are modified in ```config_path.json```, we can train our model. Taking ABCD_D subset in CALVIN as an example, you need conduct the first-stage training by using standard language.
+## 模型权重
+
+训练和评测还依赖本地 OpenCLIP 权重。默认目录为：
+
+```text
+my_models/DDP_training/clip_ckpt/
+├── ViT-B-16/open_clip_pytorch_model.bin
+├── ViT-B-32/open_clip_pytorch_model.bin
+└── ViT-L-14/open_clip_pytorch_model.bin
+```
+
+具体视觉编码器由 YAML 中的 `clip_vision_encoder_path` 和 `clip_pretrained_path` 控制；数据集文本编码器当前固定使用 ViT-L-14。
+
+## 训练
+
+训练命令依赖相对路径，应从 `my_models/DDP_training` 目录执行。
+
+### 第一阶段
 
 ```bash
 cd my_models/DDP_training
-python training.py --world_size 2 --training_mode first --dataset_name ABCD_D
+
+python -m runners.train \
+  --config configs/train/D_Swin_MultiModlity_first.yaml
 ```
 
-It will generate a checkpoint called ```model-9-first-ABCD_D.pt``` under the ```ckpt``` folder. Then we need to conduct the second stage training like
+最佳 checkpoint 默认保存为：
+
+```text
+ckpt_D_D/best_model-first-D_D-Swin.pt
+```
+
+### 第二阶段
+
+先确认第二阶段 YAML 的 `checkpoint` 指向第一阶段产物：
 
 ```bash
-python training.py --world_size 2 --training_mode second --dataset_name ABCD_D --checkpoint ./model-9-first-ABCD_D.pt
+python -m runners.train \
+  --config configs/train/D_Swin_MultiModlity_second.yaml
 ```
 
-The final mode is output as ```model-4-second-ABCD_D.pt``` in ```ckpt``` folder. 
+最佳 checkpoint 默认保存为：
 
-### :mechanical_arm: Evaluating the Model
-For evaulating the model, run the ```evaluation_calvin.py``` in the main path like
+```text
+ckpt_D_D/best_model-second-D_D-Swin.pt
+```
+
+也可以执行两阶段脚本：
 
 ```bash
-cd ../..
-python evaluation_calvin.py --ckpt_path /to/your/ckpt/path
+bash train.sh
 ```
-Of course, we also provide the pertrained model for you to evaluate. For ABCD -> D, downloading [checkpoint_ABCD_D](https://drive.google.com/drive/folders/1W2wtwZttrp42VWHwgd7kWOXTBmgzigsz?usp=sharing). For ABC -> D, downloading [checkpoint_ABC_D](https://drive.google.com/file/d/1f_9T6gY5Asmk12skKSdcgCczuWXmNScF/view?usp=sharing). Then, running the script like
+
+注意：配置文件名中的 `ABC`、`ABCD` 或 `D` 不决定实际数据集，真正生效的是 YAML 内的 `dataset_name`。当前仓库所有训练 YAML 的 `dataset_name` 都是 `D_D`，切换数据集时必须同时修改 `dataset_name`、checkpoint 路径和动作缓存文件。
+
+通过 YAML 中的 `fusion_mode` 选择模态融合方式：
+
+| `fusion_mode` | 融合方式 |
+| --- | --- |
+| `direct_concat` | 直接拼接 RGB static、RGB gripper、Depth static、Depth gripper |
+| `rgb_only` | 只使用两个 RGB 视角，不使用深度 |
+| `cross_attention_four_stream` | RGB 与 Depth 双向交叉注意力，保留四路 token |
+| `cross_attention_layer_scale` | 双向交叉注意力压缩为两路，并使用小尺度残差 |
+| `gated_cross_attention` | 可学习门控的双向交叉注意力，默认模式 |
+
+训练产生的 checkpoint 会记录所选模式。第二阶段、断点恢复和评测时如果显式指定了不同模式，程序会直接报错，避免静默加载错误结构。
+
+`train.py` 暴露了 `lr` 与 `weight_decay` 配置项，但当前优化器仍固定使用 `2e-5` 和 `1e-6`；修改 YAML 中这两个字段暂时不会生效。
+
+## 评测
+
+评测命令依赖仓库根目录下的配置和模型路径，应从仓库根目录执行。
+
+### 标准评测
 
 ```bash
-python evaluation_calvin.py --ckpt_path /to/your/ckpt/path/model-4-second-ABCD_D-best.pt --speed_factor 0.9
-python evaluation_calvin.py --ckpt_path /to/your/ckpt/path/model-14-second-ABC_D-best.pt
+python evaluation_calvin.py \
+  --ckpt_path my_models/DDP_training/ckpt_D_D/best_model-second-D_D-Swin.pt \
+  --speed_factor 1.0
 ```
-Noting that the speed factor will decerelate the motion and obtain better performance for ABCD subset. The reason why ABC do not need decerelation should be led by the application of mixup, the distruibution of the action label has been averaged to some extent and forming a natural decerelation for ABC_D subset.
 
-## :chart_with_upwards_trend: Result
+### 延迟和资源评测
 
-The model is tested on CALVIN dataset. In the table, pretraining column means if the method uses the large pertraining foundation model like LLM or extra dataset. Our model performs the best comparing to method without pretraining, even exceeding some with it.
-### :computer: Performance for Dataset ABCD -> D
+```bash
+python eval_calvin_with_time.py \
+  --ckpt_path my_models/DDP_training/ckpt_D_D/best_model-second-D_D-Swin.pt \
+  --speed_factor 1.0 \
+  --num_sequences 100 \
+  --ep_len 360
+```
+
+## 训练恢复
+
+`checkpoint` 和 `continue_ckpt` 不应混用：
+
+- `checkpoint`：第二阶段从第一阶段模型权重开始训练。
+- `continue_ckpt`：恢复中断训练，包含模型、优化器、学习率调度器、epoch、best loss 和 RNG 状态。
+
+示例：
+
+```bash
+python -m runners.train \
+  --config configs/train/D_Swin_MultiModlity_second.yaml \
+  --continue_ckpt ckpt_D_D/best_model-second-D_D-Swin.pt
+```
+
+当前代码只保存 best checkpoint，last checkpoint 的保存调用仍被注释。
+
+## 实验结果
+
+### CALVIN ABCD -> D
+
 | Method | Pretraining | 1 | 2 | 3 | 4 | 5 | Avg Len |
-| --- | --- | --- | --- | --- | --- | --- | --- |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | HULC | N | 0.889 | 0.733 | 0.587 | 0.475 | 0.383 | 3.06 |
 | RoboFlamingo | Y | 0.964 | 0.896 | 0.824 | 0.740 | 0.660 | 4.08 |
 | DeeR | Y | 0.982 | 0.902 | 0.821 | 0.759 | 0.670 | 4.13 |
-| GR - 1 | Y | 0.949 | 0.896 | 0.844 | 0.789 | 0.731 | 4.21 |
-| MoDE(w. per.) | Y | 0.971 | 0.925 | 0.879 | 0.835 | 0.779 | 4.39 |
-| **RoboBERT(Ours)** | N | **0.988** | **0.952** | **0.911** | **0.865** | **0.809** | **4.52** |
+| GR-1 | Y | 0.949 | 0.896 | 0.844 | 0.789 | 0.731 | 4.21 |
+| MoDE (with pretraining) | Y | 0.971 | 0.925 | 0.879 | 0.835 | 0.779 | 4.39 |
+| **RoboBERT** | N | **0.988** | **0.952** | **0.911** | **0.865** | **0.809** | **4.52** |
 
-### :computer: Performance for Dataset ABC -> D
-| Method | Pretraining | 1 | 2 | 3 | 4 | 5 | Avg Len|
-| --- | --- | --- | --- | --- | --- | --- | --- |
+### CALVIN ABC -> D
+
+| Method | Pretraining | 1 | 2 | 3 | 4 | 5 | Avg Len |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | RoboFlamingo | Y | 0.824 | 0.619 | 0.466 | 0.331 | 0.235 | 2.47 |
 | DeeR | Y | 0.862 | 0.701 | 0.518 | 0.415 | 0.304 | 2.82 |
-| GR - 1 | Y | 0.854 | 0.712 | 0.596 | 0.497 | 0.401 | 3.06 |
+| GR-1 | Y | 0.854 | 0.712 | 0.596 | 0.497 | 0.401 | 3.06 |
 | 3D Diffuser Actor | N | 0.922 | 0.787 | 0.639 | 0.512 | 0.412 | 3.27 |
-| MoDE(w/o per.) | N | 0.915 | 0.792 | 0.673 | 0.558 | 0.453 | 3.39 |
-| **RoboBERT(Ours)** | N | **0.953** | **0.857** | **0.754** | **0.663** | **0.562** | **3.79** |
+| MoDE (without pretraining) | N | 0.915 | 0.792 | 0.673 | 0.558 | 0.453 | 3.39 |
+| **RoboBERT** | N | **0.953** | **0.857** | **0.754** | **0.663** | **0.562** | **3.79** |
 
-### :robot: Real Robot Experiments
+## 可视化
 
-Here demonstrates some indiviual tasks. There are stacking cubes, recovering pen and open the door.
-<div align="center">
-  <img src="assets/stacking_c 00_00_00-00_00_30.gif" width="80%"/>
-</div>
-<div align="center">
-  <img src="assets/penholder_c 00_00_00-00_00_30.gif" width="80%"/>
-</div>
-<div align="center">
-  <img src="assets/opendoor_c 00_00_00-00_00_30.gif" width="80%"/>
-</div>
+![数据增强](assets/augmentation.png)
 
+![真实机器人堆叠任务](assets/stacking_c%2000_00_00-00_00_30.gif)
 
-Here demonstrate some sequential tasks including transfer specified objects and operate articulated object.
-<div align="center">
-  <img src="assets/cabinet operations_c.gif" width="80%"/>
-</div>
-
-We have collected 25-30 trajectories for each subtasks by teleoperation and training on REALMAN rm-65b. The ISAAC SIM platform provides IK and shows the complete pose of the robotic arm, the natural language is input by keyboard. However, the switch of the all the tasks is control by human just like in CALVIN, which need improving by introduing the hight-level planining in the futture work.
-
+![真实机器人开门任务](assets/opendoor_c%2000_00_00-00_00_30.gif)

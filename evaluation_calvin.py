@@ -22,6 +22,7 @@ import torch
 # import keyboard
 import sys
 from preprocessing_val_language import preprocessing_val_languages_clip, preprocessing_val_languages_bert
+from my_models.DDP_training.models.fusion.ModalityFusioner import FUSION_MODES
 import numpy as np
 import cv2 as cv
 import json
@@ -82,14 +83,20 @@ def make_env(dataset_path):
     return env
 
 
-def eval_one_epoch_calvin(checkpoint, dataset_path, calvin_conf_path, speed_factor):
+def eval_one_epoch_calvin(
+    checkpoint,
+    dataset_path,
+    calvin_conf_path,
+    speed_factor,
+    fusion_mode=None,
+):
     env = make_env(dataset_path)
     model_type = "second"
 
     if model_type == "second":
         from my_models.DDP_training.inference.transformer_agent import GPTAgent
         # from my_models.DDP_training.inference.transformer_agent_DPM import GPTAgent
-        agent_model = GPTAgent(checkpoint, speed_factor)
+        agent_model = GPTAgent(checkpoint, speed_factor, fusion_mode=fusion_mode)
         obs = make_dummy_obs(hw=(224, 224), chw=False)  # 建议 HWC uint8
         stats = benchmark_agent(agent_model, obs, language="open the drawer", iters=200, warmup=20, reset_each_iter=False)
         print(stats)
@@ -199,10 +206,12 @@ if __name__ == "__main__":
     parser.add_argument('--ckpt_path', type=str,
                         default="G:\\Master_Project\\Robot\\my_models/DDP_training/ckpt_ABC_D/best_model-second-ABC_D-Swin.pt")
     parser.add_argument('--speed_factor', type=float, default=1)
+    parser.add_argument('--fusion_mode', choices=FUSION_MODES, default=None)
     args = parser.parse_args()
 
     ckpt_path = args.ckpt_path
     speed_factor = args.speed_factor
+    fusion_mode = args.fusion_mode
     checkpoint = torch.load(ckpt_path, weights_only=False)
 
     loaded_config = dict()
@@ -214,4 +223,10 @@ if __name__ == "__main__":
 
     torch.manual_seed(0)
     with torch.no_grad():
-        eval_one_epoch_calvin(checkpoint, dataset_path, calvin_conf_path, speed_factor)
+        eval_one_epoch_calvin(
+            checkpoint,
+            dataset_path,
+            calvin_conf_path,
+            speed_factor,
+            fusion_mode,
+        )

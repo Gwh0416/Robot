@@ -9,6 +9,7 @@ num_workers: 8
 
 
 diffusion_model: "Swin"
+fusion_mode: "gated_cross_attention"
 pred_horizon: 16
 obs_horizon: 2
 action_horizon: 7
@@ -20,6 +21,5 @@ clip_pretrained_path: "./clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin"
 num_epochs: 15
 
 save_name: "Swin"
-
 
 

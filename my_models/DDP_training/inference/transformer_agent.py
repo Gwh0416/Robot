@@ -9,7 +9,11 @@ import cv2 as cv
 from my_models.DDP_training.models.common.my_utils import lang_to_embed, remove_prefix
 import open_clip
 from PIL import Image
-from my_models.DDP_training.models.fusion.ModalityFusioner import ModalityFusioner, LanguageConnecter
+from my_models.DDP_training.models.fusion.ModalityFusioner import (
+    LanguageConnecter,
+    ModalityFusioner,
+    resolve_fusion_mode,
+)
 # from ModalityFusioner_EVA import ModalityFusioner, LanguageConnecter
 # from ModalityFusioner_split import ModalityFusioner, LanguageConnecter
 from my_models.DDP_training.models.diffusion.diffusion_modules import ConditionalUnet1D
@@ -22,11 +26,12 @@ from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 
 
 class GPTAgent(CalvinBaseModel):
-    def __init__(self, checkpoint, speed_factor):
+    def __init__(self, checkpoint, speed_factor, fusion_mode=None):
         super().__init__()
         #print("you are using deepyoloB agent")
         self.checkpoint = checkpoint
         self.actor = None
+        self.fusion_mode = resolve_fusion_mode(fusion_mode, checkpoint)
 
         pred_horizon = 16
         obs_horizon = 2
@@ -116,7 +121,11 @@ class GPTAgent(CalvinBaseModel):
         #                          std=[0.229, 0.224, 0.225]),
         # ])
         self.image_processor = image_processor
-        modality_fusioner = ModalityFusioner(vision_encoder=vision_encoder, num_history=obs_horizon)
+        modality_fusioner = ModalityFusioner(
+            vision_encoder=vision_encoder,
+            num_history=obs_horizon,
+            fusion_mode=self.fusion_mode,
+        )
 
         self.actor = nn.ModuleDict({
                 'modality_fusioner': modality_fusioner,
