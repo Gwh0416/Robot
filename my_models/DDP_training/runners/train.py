@@ -127,13 +127,10 @@ def train(args):
 
         if training_mode == "first":
             model.requires_grad_(True)
-            try:
-                model.nets["modality_fusioner"].vision_encoder_rgb.requires_grad_(False)
-                model.nets["modality_fusioner"].vision_encoder_rgb.transformer.resblocks[11].requires_grad_(True)
-                model.nets["modality_fusioner"].vision_encoder_depth.requires_grad_(False)
-                model.nets["modality_fusioner"].vision_encoder_depth.transformer.resblocks[11].requires_grad_(True)
-            except Exception as e:
-                print(f"[WARN] Freezing vision encoders failed or structure differs: {e}")
+            modality_fusioner = model.nets["modality_fusioner"]
+            modality_fusioner.configure_vision_encoder_trainability(
+                trainable_last_n_blocks=1
+            )
 
         if training_mode == "second" and args.continue_ckpt is None and args.checkpoint is not None:
             checkpoint = fabric.load(args.checkpoint)

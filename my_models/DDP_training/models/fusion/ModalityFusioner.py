@@ -101,6 +101,42 @@ class ModalityFusioner(nn.Module):
             self.gripper_atte_weight_param = nn.Parameter(torch.tensor(0.0))
             self.layer_norm = nn.LayerNorm(self.decoder_dim)
 
+    def configure_vision_encoder_trainability(self, trainable_last_n_blocks=1):
+        if trainable_last_n_blocks < 0:
+            raise ValueError("trainable_last_n_blocks must be non-negative")
+
+        if self.fusion_mode == "rgb_only":
+            encoders = [self.vision_encoder]
+        else:
+            encoders = [self.vision_encoder_rgb, self.vision_encoder_depth]
+
+        unique_encoders = []
+        seen_encoder_ids = set()
+        for encoder in encoders:
+            if id(encoder) not in seen_encoder_ids:
+                unique_encoders.append(encoder)
+                seen_encoder_ids.add(id(encoder))
+
+        for encoder in unique_encoders:
+            encoder.requires_grad_(False)
+            if trainable_last_n_blocks == 0:
+                continue
+
+            transformer = getattr(encoder, "transformer", None)
+            blocks = getattr(transformer, "resblocks", None)
+            if blocks is None:
+                raise TypeError(
+                    "Vision encoder must expose transformer.resblocks "
+                    "to selectively unfreeze its final blocks"
+                )
+            if trainable_last_n_blocks > len(blocks):
+                raise ValueError(
+                    f"Cannot unfreeze {trainable_last_n_blocks} blocks from "
+                    f"an encoder with {len(blocks)} blocks"
+                )
+            for block in blocks[-trainable_last_n_blocks:]:
+                block.requires_grad_(True)
+
     def _make_attention(self):
         return nn.MultiheadAttention(
             embed_dim=self.decoder_dim,

@@ -41,16 +41,13 @@ class CalvinDataset(Dataset):
         with open(config_path, "r") as f:
             loaded_config = json.load(f)
 
-        clip_vision_encoder_path: str = "ViT-L-14"
-        clip_model, _, image_processor = open_clip.create_model_and_transforms(
-            clip_vision_encoder_path,
-            pretrained = "./clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
+        clip_text_encoder_name = "ViT-L-14"
+        clip_model, _, _ = open_clip.create_model_and_transforms(
+            clip_text_encoder_name,
+            pretrained="./clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
         )
-        self.clip_model = clip_model.eval() # 文本 encoder 不更新
-        # 2) 拿图像预处理器（外面传进来的会覆盖这里）
-        self.image_processor = image_processor
-        # 3) 拿 CLIP 的文本 tokenizer
-        self.clip_tokenizer = open_clip.get_tokenizer(clip_vision_encoder_path)
+        self.clip_model = clip_model.eval()
+        self.clip_tokenizer = open_clip.get_tokenizer(clip_text_encoder_name)
 
         dataset_path = loaded_config["CALVIN_dataset_path"]
         dataset_wo_image_path = loaded_config["dataset_wo_image_path"]
@@ -384,4 +381,3 @@ class CalvinDataset(Dataset):
         action_space = {"rel_actions": rel_actions}
 
         return observe_space, task, language_x, padding_mask, action_space
-
