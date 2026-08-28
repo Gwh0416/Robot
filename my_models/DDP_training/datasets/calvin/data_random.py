@@ -42,12 +42,12 @@ class CalvinDataset(Dataset):
             loaded_config = json.load(f)
 
         clip_text_encoder_name = "ViT-L-14"
-        clip_model, _, _ = open_clip.create_model_and_transforms(
+        text_model, _, _ = open_clip.create_model_and_transforms(
             clip_text_encoder_name,
             pretrained="./clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
         )
-        self.clip_model = clip_model.eval()
-        self.clip_tokenizer = open_clip.get_tokenizer(clip_text_encoder_name)
+        text_model.eval()
+        text_tokenizer = open_clip.get_tokenizer(clip_text_encoder_name)
 
         dataset_path = loaded_config["CALVIN_dataset_path"]
         dataset_wo_image_path = loaded_config["dataset_wo_image_path"]
@@ -171,7 +171,7 @@ class CalvinDataset(Dataset):
             #                 )
             token_ids_list = []
             for txt in languages_list:
-                tok = self.clip_tokenizer(txt)  # tok.shape == [1, 77]
+                tok = text_tokenizer(txt)  # tok.shape == [1, 77]
                 tok = tok.squeeze(0)  # now tok.shape == [77]
                 token_ids_list.append(tok)
             # 把所有 [77] 堆成 [N, 77]
@@ -184,8 +184,7 @@ class CalvinDataset(Dataset):
             #     return_tensors='pt'
             # )
             with torch.no_grad():
-                # text_feats = self.clip_model.encode_text(tokens['input_ids'], tokens['attention_mask'])
-                text_feats = self.clip_model.encode_text(tokens)
+                text_feats = text_model.encode_text(tokens).detach().cpu()
                 # text_feats shape = [num_texts, embedding_dim]
 
             # 存下来供 __getitem__ 随机采样
@@ -196,6 +195,9 @@ class CalvinDataset(Dataset):
             # tokens_mask = tokens_info["attention_mask"]
             # self.task_languages_x_dict[task] = {"languages_num": languages_x.shape[0]-1, "languages_x": languages_x}
             # self.task_mask_dict[task] = tokens_mask
+
+        del text_model
+        del text_tokenizer
 
         print("the natural languages of each task are: ", task_languages_dict)
 
@@ -237,6 +239,16 @@ class CalvinDataset(Dataset):
         self.colorKeeper = KeepCriticalColor()
         # self.myRandomTranslation = MyRandomTranslation()
         print("ready")
+
+    def _load_image_frame(self, frame_idx):
+        frame_path = f"{self.file_prefix}/episode_{frame_idx:07d}.npz"
+        with np.load(frame_path, allow_pickle=False) as frame:
+            return {
+                "rgb_static": frame["rgb_static"],
+                "rgb_gripper": frame["rgb_gripper"],
+                "depth_static": frame["depth_static"],
+                "depth_gripper": frame["depth_gripper"],
+            }
 
     def __len__(self):
         return len(self.samples_lookup)
@@ -288,7 +300,7 @@ class CalvinDataset(Dataset):
             StrongJittered = True
 
         img_frames = [
-            np.load(f"{self.file_prefix}/episode_{frame_idx:07d}.npz")
+            self._load_image_frame(frame_idx)
             for frame_idx in range(pred_start_idx, pred_start_idx + self.obs_horizon)
         ]
 
