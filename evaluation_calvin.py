@@ -22,7 +22,7 @@ import torch
 # import keyboard
 import sys
 from preprocessing_val_language import preprocessing_val_languages_clip, preprocessing_val_languages_bert
-from my_models.DDP_training.models.fusion.ModalityFusioner import FUSION_MODES
+from SwinModel.models.fusion.ModalityFusioner import FUSION_MODES
 import numpy as np
 import cv2 as cv
 import json
@@ -94,8 +94,8 @@ def eval_one_epoch_calvin(
     model_type = "second"
 
     if model_type == "second":
-        from my_models.DDP_training.inference.transformer_agent import GPTAgent
-        # from my_models.DDP_training.inference.transformer_agent_DPM import GPTAgent
+        from SwinModel.inference.transformer_agent import GPTAgent
+        # from SwinModel.inference.transformer_agent_DPM import GPTAgent
         agent_model = GPTAgent(checkpoint, speed_factor, fusion_mode=fusion_mode)
         obs = make_dummy_obs(hw=(224, 224), chw=False)  # 建议 HWC uint8
         stats = benchmark_agent(agent_model, obs, language="open the drawer", iters=200, warmup=20, reset_each_iter=False)
@@ -204,7 +204,7 @@ def rollout(env, model, task_oracle, subtask, val_annotations):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='configurating the extraction specifications')
     parser.add_argument('--ckpt_path', type=str,
-                        default="G:\\Master_Project\\Robot\\my_models/DDP_training/ckpt_ABC_D/best_model-second-ABC_D-Swin.pt")
+                        default="G:\\Master_Project\\Robot\\SwinModel/ckpt_ABC_D/best_model-second-ABC_D-Swin.pt")
     parser.add_argument('--speed_factor', type=float, default=1)
     parser.add_argument('--fusion_mode', choices=FUSION_MODES, default=None)
     args = parser.parse_args()

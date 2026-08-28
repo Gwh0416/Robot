@@ -23,7 +23,7 @@ RoboBERT 是一个面向 CALVIN 长时序机器人操作任务的端到端多模
 ├── sparate_action_data.py                   # 从 CALVIN 数据中提取动作缓存
 ├── calvin_agent/                            # CALVIN agent 代码
 ├── calvin_models/                           # CALVIN 配置与可安装包
-└── my_models/DDP_training/
+└── SwinModel/
     ├── configs/train/                       # 训练 YAML
     ├── datasets/calvin/                     # CALVIN Dataset 与数据增强
     ├── inference/                           # 推理 Agent
@@ -39,7 +39,7 @@ RoboBERT 是一个面向 CALVIN 长时序机器人操作任务的端到端多模
 
 ## 三个核心入口
 
-### `my_models/DDP_training/runners/train.py`
+### `SwinModel/runners/train.py`
 
 当前主训练程序，负责：
 
@@ -154,7 +154,7 @@ python sparate_action_data.py \
 训练和评测还依赖本地 OpenCLIP 权重。默认目录为：
 
 ```text
-my_models/DDP_training/clip_ckpt/
+SwinModel/clip_ckpt/
 ├── ViT-B-16/open_clip_pytorch_model.bin
 ├── ViT-B-32/open_clip_pytorch_model.bin
 └── ViT-L-14/open_clip_pytorch_model.bin
@@ -164,12 +164,12 @@ my_models/DDP_training/clip_ckpt/
 
 ## 训练
 
-训练命令依赖相对路径，应从 `my_models/DDP_training` 目录执行。
+训练命令依赖相对路径，应从 `SwinModel` 目录执行。
 
 ### 第一阶段
 
 ```bash
-cd my_models/DDP_training
+cd SwinModel
 
 python -m runners.train \
   --config configs/train/D_Swin_MultiModlity_first.yaml
@@ -226,7 +226,7 @@ bash train.sh
 
 ```bash
 python evaluation_calvin.py \
-  --ckpt_path my_models/DDP_training/ckpt_D_D/best_model-second-D_D-Swin.pt \
+  --ckpt_path SwinModel/ckpt_D_D/best_model-second-D_D-Swin.pt \
   --speed_factor 1.0
 ```
 
@@ -234,7 +234,7 @@ python evaluation_calvin.py \
 
 ```bash
 python eval_calvin_with_time.py \
-  --ckpt_path my_models/DDP_training/ckpt_D_D/best_model-second-D_D-Swin.pt \
+  --ckpt_path SwinModel/ckpt_D_D/best_model-second-D_D-Swin.pt \
   --speed_factor 1.0 \
   --num_sequences 100 \
   --ep_len 360

@@ -1,24 +1,23 @@
 from sympy.core.random import sample
 from torchvision import transforms
-from transformers import SwinModel
 
 from calvin_agent.models.calvin_base_model import CalvinBaseModel
 import torch
 import numpy as np
 import cv2 as cv
-from my_models.DDP_training.models.common.my_utils import lang_to_embed, remove_prefix
+from SwinModel.models.common.my_utils import lang_to_embed, remove_prefix
 import open_clip
 from PIL import Image
-from my_models.DDP_training.models.fusion.ModalityFusioner import (
+from SwinModel.models.fusion.ModalityFusioner import (
     LanguageConnecter,
     ModalityFusioner,
     resolve_fusion_mode,
 )
 # from ModalityFusioner_EVA import ModalityFusioner, LanguageConnecter
 # from ModalityFusioner_split import ModalityFusioner, LanguageConnecter
-from my_models.DDP_training.models.diffusion.diffusion_modules import ConditionalUnet1D
-from my_models.DDP_training.models.diffusion.diffusion_modules_Swin import ConditionalSwinUnet1D
-from my_models.DDP_training.models.diffusion.DiT import ConditionalDiT1D
+from SwinModel.models.diffusion.diffusion_modules import ConditionalUnet1D
+from SwinModel.models.diffusion.diffusion_modules_Swin import ConditionalSwinUnet1D
+from SwinModel.models.diffusion.DiT import ConditionalDiT1D
 from torch import nn
 import queue
 import copy
@@ -81,14 +80,14 @@ class GPTAgent(CalvinBaseModel):
         # create vision encoder
         clip_vision_encoder_path: str = "ViT-B-16"
         clip_model, _, image_processor = open_clip.create_model_and_transforms(
-            clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin"
+            clip_vision_encoder_path, pretrained="./SwinModel/clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin"
         )
         vision_encoder = clip_model.visual
         self.clip_model = clip_model.to(self.device)
 
 
         clip_model_l_14, _, _ = open_clip.create_model_and_transforms(
-            "ViT-L-14", pretrained="./my_models/DDP_training/clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
+            "ViT-L-14", pretrained="./SwinModel/clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
         )
         self.clip_model_l_14 = clip_model_l_14.to(self.device)
         self.clip_tokenizer = open_clip.get_tokenizer("ViT-L-14")

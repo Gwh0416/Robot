@@ -2,12 +2,12 @@ import torch
 from diffusers import DDPMScheduler
 from torch import nn
 
-from my_models.DDP_training.models.diffusion.diffusion_modules import ConditionalUnet1D
-from my_models.DDP_training.models.common.positional_encoding import PositionalEncoding
+from SwinModel.models.diffusion.diffusion_modules import ConditionalUnet1D
+from SwinModel.models.common.positional_encoding import PositionalEncoding
 from einops import rearrange
-from my_models.DDP_training.models.common.src.helpers import PerceiverResampler
-from my_models.DDP_training.models.diffusion.DiT import ConditionalDiT1D
-from my_models.DDP_training.models.diffusion.diffusion_modules_Swin import ConditionalSwinUnet1D
+from SwinModel.models.common.src.helpers import PerceiverResampler
+from SwinModel.models.diffusion.DiT import ConditionalDiT1D
+from SwinModel.models.diffusion.diffusion_modules_Swin import ConditionalSwinUnet1D
 
 
 FUSION_MODES = (

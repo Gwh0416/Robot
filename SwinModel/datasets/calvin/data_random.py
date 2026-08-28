@@ -37,7 +37,7 @@ class CalvinDataset(Dataset):
 
         import json
         loaded_config = dict()
-        config_path = Path(__file__).resolve().parents[4] / "config_path.json"
+        config_path = Path(__file__).resolve().parents[3] / "config_path.json"
         with open(config_path, "r") as f:
             loaded_config = json.load(f)
 

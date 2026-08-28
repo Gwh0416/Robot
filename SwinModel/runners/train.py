@@ -17,19 +17,19 @@ from diffusers.optimization import get_scheduler
 
 from lightning.fabric import Fabric
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from my_models.DDP_training.datasets.calvin.data_enhence import my_mixup
-from my_models.DDP_training.datasets.calvin.data_random import CalvinDataset
-from my_models.DDP_training.models.fusion.ModalityFusioner import (
+from SwinModel.datasets.calvin.data_enhence import my_mixup
+from SwinModel.datasets.calvin.data_random import CalvinDataset
+from SwinModel.models.fusion.ModalityFusioner import (
     DEFAULT_FUSION_MODE,
     FUSION_MODES,
     DiffusionActionModel,
     resolve_fusion_mode,
 )
-from my_models.DDP_training.models.common.my_utils import get_parameter_number, remove_prefix
+from SwinModel.models.common.my_utils import get_parameter_number, remove_prefix
 
 torch.set_float32_matmul_precision('medium')
 

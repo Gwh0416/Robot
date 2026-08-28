@@ -20,7 +20,7 @@ import psutil
 import threading
 
 from preprocessing_val_language import preprocessing_val_languages_clip
-from my_models.DDP_training.models.fusion.ModalityFusioner import FUSION_MODES
+from SwinModel.models.fusion.ModalityFusioner import FUSION_MODES
 
 
 EP_LEN = 360
@@ -154,7 +154,7 @@ def eval_one_epoch_calvin(
 ):
     env = make_env(dataset_path)
 
-    from my_models.DDP_training.inference.transformer_agent import GPTAgent
+    from SwinModel.inference.transformer_agent import GPTAgent
     agent_model = GPTAgent(checkpoint, speed_factor, fusion_mode=fusion_mode)
 
     results = evaluate_policy(agent_model, env, calvin_conf_path)
@@ -285,7 +285,7 @@ def rollout(env, model, task_oracle, subtask, val_annotations, timer: StepTimer)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='calvin eval + e2e latency/memory profiling')
     parser.add_argument('--ckpt_path', type=str,
-                        default=r"G:\Master_Project\Robot\my_models\DDP_training\ckpt_ABC_D\best_model-second-ABC_D-Swin.pt")
+                        default=r"G:\Master_Project\Robot\SwinModel\ckpt_ABC_D\best_model-second-ABC_D-Swin.pt")
     parser.add_argument('--speed_factor', type=float, default=1.0)
     parser.add_argument('--num_sequences', type=int, default=100, help="how many sequences to evaluate")
     parser.add_argument('--ep_len', type=int, default=360, help="max env steps per subtask rollout")

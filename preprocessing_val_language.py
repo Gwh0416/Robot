@@ -34,7 +34,7 @@ def preprocessing_val_languages_clip(val_annotations):
     clip_vision_encoder_path: str = "ViT-L-14"
     clip_vision_encoder_pretrained: str = "openai"
     clip_encoder, _, image_processor = open_clip.create_model_and_transforms(
-        clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
+        clip_vision_encoder_path, pretrained="./SwinModel/clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
     )
     text_encoder = clip_encoder
 
@@ -54,7 +54,7 @@ def preprocessing_val_languages_clip(val_annotations):
 #     clip_vision_encoder_path: str = "ViT-B-32"
 #     clip_vision_encoder_pretrained: str = "openai"
 #     clip_model, _, _ = open_clip.create_model_and_transforms(
-#         clip_vision_encoder_path, pretrained="./my_models/DDP_training/clip_ckpt/open_clip_pytorch_model.bin"
+#         clip_vision_encoder_path, pretrained="./SwinModel/clip_ckpt/open_clip_pytorch_model.bin"
 #     )
 #     # model_name = "ViT-L-14"
 #     # clip_model, _, _ = open_clip.create_model_and_transforms(
