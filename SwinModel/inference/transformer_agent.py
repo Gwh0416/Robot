@@ -91,6 +91,7 @@ class GPTAgent(CalvinBaseModel):
         )
         self.clip_model_l_14 = clip_model_l_14.to(self.device)
         self.clip_tokenizer = open_clip.get_tokenizer("ViT-L-14")
+        self.text_feat_cache = {}
 
 
         # clip_vision_encoder_path: str = "ViT-L-14"
@@ -228,7 +229,17 @@ class GPTAgent(CalvinBaseModel):
             clip_sample=True,
             prediction_type='epsilon'
         )
-        
+
+    @torch.no_grad()
+    def precompute_text_features(self, languages):
+        """预编码所有评测语言指令（与逐步动态编码结果完全一致），随后释放 ViT-L-14 显存（约 1.7GB）"""
+        for lang in languages:
+            tokens = self.clip_tokenizer([lang]).to(self.device)
+            self.text_feat_cache[lang] = self.clip_model_l_14.encode_text(tokens)
+        del self.clip_model_l_14
+        self.clip_model_l_14 = None
+        torch.cuda.empty_cache()
+
     def step(self, obs, language):
         rgb_static = self.image_processor(Image.fromarray(obs["rgb_obs"]['rgb_static'])).to(self.device)
         rgb_gripper = self.image_processor(Image.fromarray(obs["rgb_obs"]['rgb_gripper'])).to(self.device)
@@ -264,9 +275,12 @@ class GPTAgent(CalvinBaseModel):
 
             # language_x = self.val_annotations[language]["languages_x"][1].unsqueeze(0).to(self.device)
             # language_x = self.actor['language_connecter'](language_x)
-            # —— 动态用 CLIP tokenizer + text encoder ——
-            tokens = self.clip_tokenizer([language]).to(self.device)
-            text_feat = self.clip_model_l_14.encode_text(tokens)
+            # —— 动态用 CLIP tokenizer + text encoder（预编码后走缓存）——
+            if language in self.text_feat_cache:
+                text_feat = self.text_feat_cache[language]
+            else:
+                tokens = self.clip_tokenizer([language]).to(self.device)
+                text_feat = self.clip_model_l_14.encode_text(tokens)
             language_x = self.actor['language_connecter'](text_feat)
             obs_cond = self.actor['modality_fusioner'](
                         self.rgb_statics, self.rgb_grippers, self.depth_statics, self.depth_grippers, language_x

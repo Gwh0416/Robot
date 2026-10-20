@@ -285,7 +285,7 @@ def rollout(env, model, task_oracle, subtask, val_annotations, timer: StepTimer)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='calvin eval + e2e latency/memory profiling')
     parser.add_argument('--ckpt_path', type=str,
-                        default=r"G:\Master_Project\Robot\SwinModel\ckpt_ABC_D\best_model-second-ABC_D-Swin.pt")
+                        default=r"SwinModel\ckpt\Swin_gated_cross_attention\best_model-second-D_D-Swin.pt")
     parser.add_argument('--speed_factor', type=float, default=1.0)
     parser.add_argument('--num_sequences', type=int, default=100, help="how many sequences to evaluate")
     parser.add_argument('--ep_len', type=int, default=360, help="max env steps per subtask rollout")

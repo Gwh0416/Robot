@@ -172,6 +172,9 @@ def train(args):
     best_loss = float("inf")
     global_step = 0
     rng_state = None
+    start_batch_idx = 0
+    resume_same_epoch = False
+    start_from_epoch = start_epoch + 1
 
     if args.continue_ckpt is not None:
         print("loading checkpoint for resume training...")
@@ -207,27 +210,66 @@ def train(args):
         best_loss = float(checkpoint.get('best_loss', float("inf")))
         start_batch_idx = int(checkpoint.get('start_batch_idx', 0))
         if start_batch_idx > 0:
-            print(f"[WARN] start_batch_idx={start_batch_idx} is saved but this script restarts at next epoch by default.")
+            resume_same_epoch = True
+            print(f"[INFO] Batch-level resume: continuing epoch {start_epoch} from batch {start_batch_idx}.")
 
         if 'rng_state' in checkpoint:
             rng_state = checkpoint['rng_state']
             load_rng_state(rng_state)
             print("[INFO] RNG state restored.")
 
-        print(f"[INFO] Resuming from epoch {start_epoch+1}, global_step={global_step}, best_loss={best_loss}")
+        start_from_epoch = start_epoch if resume_same_epoch else start_epoch + 1
+        print(f"[INFO] Resuming from epoch {start_from_epoch} (batch {start_batch_idx}), "
+              f"global_step={global_step}, best_loss={best_loss}")
+
+    # batch 级续训的采样器级跳过：shuffle=False 时把 DataLoader 直接构建成
+    # "从 start_batch_idx 对应样本开始"的截断版，被跳过的 batch 完全不加载
+    skip_in_loop = False
+    batch_offset = 0  # 本轮启动时跳过的 batch 数（截断加载器的 batch_idx 要加上它才是 epoch 内真实位置）
+    if resume_same_epoch:
+        if args.shuffle:
+            print("[WARN] shuffle=True: batch-level resume falls back to skip-by-iteration "
+                  "(skipped batches are still loaded from disk).")
+            skip_in_loop = True
+        else:
+            start_sample = start_batch_idx * args.batch_size
+            batch_offset = start_batch_idx
+            trimmed_loader = torch.utils.data.DataLoader(
+                torch.utils.data.Subset(dataset, range(start_sample, len(dataset))),
+                batch_size=args.batch_size,
+                num_workers=args.num_workers,
+                shuffle=False,
+                pin_memory=args.pin_memory,
+            )
+            dataloader = fabric.setup_dataloaders(trimmed_loader)
+            print(f"[INFO] Sampler-level skip: dataloader starts at sample {start_sample} "
+                  f"(batch {start_batch_idx}), no loading overhead for skipped batches.")
 
     # 日志与模型保存目录（支持覆盖）
-    if not os.path.exists("ckpt"):
-        os.makedirs("ckpt")
-    ckpt_folder_path = args.ckpt_root or f"./ckpt_{dataset_name}"
+    # 运行目录以「扩散头_融合方式」命名，first/second 两阶段共用一个文件夹
+    run_name = f"{args.diffusion_model}_{args.fusion_mode}"
+    ckpt_folder_path = args.ckpt_root or os.path.join("./ckpt", run_name)
     os.makedirs(ckpt_folder_path, exist_ok=True)
 
     log_tag = datetime.strftime(datetime.now(), '%Y-%m-%d-%H-%M-%S')
-    log_root = args.log_root or f"./log_{dataset_name}"
-    if training_mode == "first":
-        writer = SummaryWriter(log_dir=os.path.join(log_root, f"first-{args.save_name}-{log_tag}"))
+    log_root = args.log_root or os.path.join("./log", run_name)
+
+    # 续训时复用该阶段最近一次的 log 文件夹（不新建），TensorBoard 曲线得以连续
+    stage_prefix = f"{training_mode}-{args.save_name}"
+    if args.continue_ckpt and os.path.isdir(log_root):
+        existing_logs = sorted(
+            d for d in os.listdir(log_root)
+            if os.path.isdir(os.path.join(log_root, d)) and d.startswith(f"{stage_prefix}-")
+        )
     else:
-        writer = SummaryWriter(log_dir=os.path.join(log_root, f"second-{args.save_name}-{log_tag}"))
+        existing_logs = []
+    if existing_logs:
+        log_dir = os.path.join(log_root, existing_logs[-1])
+        print(f"[INFO] Resume run: appending logs to existing dir {log_dir}")
+    else:
+        log_dir = os.path.join(log_root, f"{stage_prefix}-{log_tag}")
+
+    writer = SummaryWriter(log_dir=log_dir)
 
     # 训练
     seed_bias = 0
@@ -240,14 +282,40 @@ def train(args):
         "num_training_steps_total": num_training_steps_total
     }
 
+    last_ckpt_path = os.path.join(
+        ckpt_folder_path,
+        f"last_model-{training_mode}-{dataset_name}-{args.save_name}.pt"
+    )
+
+    def build_ckpt_payload(epoch_idx, next_batch_idx, best_loss_value):
+        payload = {
+            'model_state_dict': model.state_dict(),
+            'optimizer_state_dict': optimizer.state_dict(),
+            'lr_scheduler_state_dict': lr_scheduler.state_dict(),
+            'epoch': epoch_idx,
+            'start_batch_idx': next_batch_idx,
+            'global_step': global_step,
+            'best_loss': best_loss_value,
+            'rng_state': save_rng_state(),
+            'save_time': datetime.strftime(datetime.now(), '%Y-%m-%d %H:%M:%S'),
+            'fusion_mode': args.fusion_mode,
+        }
+        payload.update(scheduler_meta)
+        return payload
+
     total = sum(p.numel() for p in model.parameters())
     print(f"model total params: {total} ({total / 1e6:.3f}M)")
 
-    with tqdm(range(start_epoch + 1, num_epochs), desc='Epoch') as tglobal:
+    window_losses = []  # 步级 loss 的滑动窗口（跨 epoch 共用）
+
+    with tqdm(range(start_from_epoch, num_epochs), desc='Epoch', ncols=100) as tglobal:
         for epoch_idx in tglobal:
             epoch_loss_list = []
-            with tqdm(dataloader, desc='Batch', leave=False) as tepoch:
+            with tqdm(dataloader, desc='Batch', leave=False, ncols=100) as tepoch:
                 for batch_idx, nbatch in enumerate(tepoch):
+                    if skip_in_loop and epoch_idx == start_epoch and batch_idx < start_batch_idx:
+                        continue  # 回退路径（shuffle=True）：数据照常加载，仅跳过训练
+
                     observe_space, task, language_x, padding_mask, action_space = nbatch
                     rgb_static = observe_space["rgb_static"]
                     rgb_gripper = observe_space["rgb_gripper"]
@@ -273,40 +341,37 @@ def train(args):
 
                     loss_val = float(loss.item())
                     epoch_loss_list.append(loss_val)
+                    window_losses.append(loss_val)
+                    if len(window_losses) >= args.log_every_steps:
+                        # 步级 loss：每 N 步记录一个窗口均值，横轴为 global_step
+                        writer.add_scalar(tag="step_loss",
+                                          scalar_value=float(np.mean(window_losses)),
+                                          global_step=global_step)
+                        window_losses.clear()
                     tepoch.set_postfix(loss=loss_val)
                     global_step += 1
 
+                    if args.save_last_steps > 0 and global_step % args.save_last_steps == 0:
+                        # batch_offset + batch_idx + 1 = epoch 内真实下一个 batch 位置
+                        fabric.save(last_ckpt_path, build_ckpt_payload(epoch_idx, batch_offset + batch_idx + 1, best_loss))
+
             avg_loss = float(np.mean(epoch_loss_list)) if len(epoch_loss_list) > 0 else float("nan")
+            partial_epoch = resume_same_epoch and epoch_idx == start_epoch
             writer.add_scalar(tag="epoch_loss", scalar_value=avg_loss, global_step=epoch_idx)
             tglobal.set_postfix(loss=avg_loss)
 
-            last_ckpt_path = os.path.join(
-                ckpt_folder_path,
-                f"last_model-{training_mode}-{dataset_name}-{args.save_name}.pt"
-            )
-            ckpt_payload = {
-                'model_state_dict': model.state_dict(),
-                'optimizer_state_dict': optimizer.state_dict(),
-                'lr_scheduler_state_dict': lr_scheduler.state_dict(),
-                'epoch': epoch_idx,
-                'global_step': global_step,
-                'best_loss': best_loss,
-                'rng_state': save_rng_state(),
-                'save_time': datetime.strftime(datetime.now(), '%Y-%m-%d %H:%M:%S'),
-                'fusion_mode': args.fusion_mode,
-            }
-            ckpt_payload.update(scheduler_meta)
-            # 如需保存 last：取消注释
-            # fabric.save(last_ckpt_path, ckpt_payload)
+            # 每 epoch 末保存 last checkpoint（下一 epoch 从 batch 0 开始），支持断点续训
+            fabric.save(last_ckpt_path, build_ckpt_payload(epoch_idx, 0, best_loss))
 
-            if avg_loss < best_loss:
+            if partial_epoch:
+                print("[INFO] Partial epoch (batch-level resume), best checkpoint not updated this epoch.")
+            elif avg_loss < best_loss:
                 best_loss = avg_loss
                 best_ckpt_path = os.path.join(
                     ckpt_folder_path,
                     f"best_model-{training_mode}-{dataset_name}-{args.save_name}.pt"
                 )
-                ckpt_payload['best_loss'] = best_loss
-                fabric.save(best_ckpt_path, ckpt_payload)
+                fabric.save(best_ckpt_path, build_ckpt_payload(epoch_idx, 0, best_loss))
                 print(f"[INFO] New best saved: {best_ckpt_path} (loss={best_loss:.6f})")
 
             print("saving complete!")
@@ -363,6 +428,10 @@ if __name__ == "__main__":
     parser.add_argument("--clip_pretrained_path", type=str, default="./clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin")
 
     parser.add_argument("--mixup_enabled", type=bool, default=True)
+    parser.add_argument("--save_last_steps", type=int, default=1000,
+                        help="save a batch-level resumable last checkpoint every N optimizer steps (0 disables)")
+    parser.add_argument("--log_every_steps", type=int, default=500,
+                        help="log windowed step_loss to TensorBoard every N optimizer steps")
 
     defaults = parser.parse_args([])
     args = parser.parse_args()

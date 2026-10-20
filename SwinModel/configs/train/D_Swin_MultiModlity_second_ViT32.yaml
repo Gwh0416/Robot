@@ -21,4 +21,4 @@ num_epochs: 10
 
 save_name: "ViT-32-4"
 
-checkpoint: "./ckpt_D_D/best_model-first-D_D-ViT-32-4.pt"
+checkpoint: "./ckpt/Swin_gated_cross_attention/best_model-first-D_D-ViT-32-4.pt"

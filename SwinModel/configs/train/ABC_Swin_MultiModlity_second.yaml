@@ -28,4 +28,4 @@ num_warmup_steps: 500
 
 save_name: "Swin"
 
-checkpoint: "./ckpt_D_D/best_model-first-D_D-Swin.pt"
+checkpoint: "./ckpt/Swin_gated_cross_attention/best_model-first-D_D-Swin.pt"

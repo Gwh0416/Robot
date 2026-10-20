@@ -5,7 +5,7 @@ seed: 416
 training_mode: "first"
 dataset_name: "D_D"
 batch_size: 32
-num_workers: 8
+num_workers: 2
 
 
 diffusion_model: "Swin"
@@ -18,7 +18,7 @@ action_dim: 7
 clip_vision_encoder_path: "ViT-B-16"
 clip_pretrained_path: "./clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin"
 
-num_epochs: 15
+num_epochs: 10
 
 save_name: "Swin"
 
