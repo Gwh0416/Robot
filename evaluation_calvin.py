@@ -216,9 +216,13 @@ def _load_or_cache_sequences():
 
 # ==================== 评测进度落盘 / 断点续跑 ====================
 # 1000 条序列彼此独立，按全局序号落盘结果即可安全续跑。
-# 缓存文件名由「权重 + fusion_mode + speed_factor + 序列数 + 数据集划分」决定，
-# 避免不同模型或不同配置的结果混进同一个文件。
+# 缓存文件名由「模型文件夹名 + 训练数据集 + 本次评测备注」决定，避免不同模型的结果混进同一个文件。
+# 注意：评测侧数据集恒为 task_ABC_D（CALVIN 标准协议），无区分度，故文件名里标的是训练时用的数据划分。
 EVAL_CACHE_DIR = Path("eval_results")
+# 训练侧可选数据划分（与 SwinModel/runners/train.py 的 --dataset_name 保持一致）
+TRAIN_DATASETS = ("ABC_D", "ABCD_D", "D_D")
+# 本次评测的自定义备注，用于区分同一模型的不同实验（如 base / action_horizon5 / no_history）
+EVAL_TAG = "9"
 
 
 def _eval_cache_meta(ckpt_path, fusion_mode, speed_factor, num_sequences, dataset_path):
@@ -232,13 +236,11 @@ def _eval_cache_meta(ckpt_path, fusion_mode, speed_factor, num_sequences, datase
 
 
 def _eval_cache_path(meta):
-    ckpt_tag = "_".join(meta["ckpt"].replace("\\", "/").split("/")[-3:])
-    if ckpt_tag.endswith(".pt"):
-        ckpt_tag = ckpt_tag[:-3]
-    name = (
-        f"{ckpt_tag}__{meta['fusion_mode']}__sf{meta['speed_factor']:g}"
-        f"__n{meta['num_sequences']}__{meta['dataset_split']}.json"
-    )
+    ckpt = Path(meta["ckpt"].replace("\\", "/"))
+    model_name = ckpt.parent.name
+    # 权重命名：{last|best}_model-{training_mode}-{train_dataset}-{save_name}.pt
+    train_dataset = next((p for p in ckpt.stem.split("-") if p in TRAIN_DATASETS), "unknown")
+    name = f"{model_name}-{train_dataset}-{EVAL_TAG}.json"
     return EVAL_CACHE_DIR / name
 
 
