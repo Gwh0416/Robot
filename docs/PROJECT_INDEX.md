@@ -1,8 +1,16 @@
 # 项目文件与符号索引
 
-后续研究笔记：`THIRD_INNOVATION_REVIEW_2026-10-20.md` 记录第三创新点的文献复核、三项候选方案、最近工作与最小验证实验；它在下述源码快照扫描后新增，不计入 271 个文件统计。
+2026-11-20：第三创新点研究文档统一为 [历史验证与结果总记录](../第三创新点研究方案/01_历史验证与结果总记录.md) 和 [当前方案](../第三创新点研究方案/02_当前方案_先验证候选动作评分.md)。旧分散分析与实验 README 已合并，运行中间文件已清理，紧凑结果保存在研究目录的 `留存数据/`。
 
-生成日期：2026-10-20。用于定位，事实解释见 `PROJECT_MEMORY.md`。本索引扫描全部下列文本文件，Python 用 AST 提取顶层定义及类方法，不执行模块。二进制数据、模型权重、日志、Git 内部文件和缓存不列为源码。SHA256 前 12 位仅供识别快照变化。
+当前第三点冻结已有模型，先验证候选动作评分，再决定是否研究按需纠正。注意力/去噪/多模态/原子任务步长实验的最新结果以总记录为准。论文和前两项完成版本保持原样。
+
+2026-10-28 增量更新：`SwinModel/runners/train.py` 的正常与批级续训 DataLoader 均在代码内设置 prefetch_factor=1（num_workers=0 时为 None），未新增 YAML/CLI 参数。保留用户已有 pin_memory 默认 False 改动。
+
+2026-10-28 增量更新：B/32 两阶段训练配置按当前 B/16 对应 YAML 对齐，统一 obs_horizon=2、15 epochs，batch/workers 分别为第一阶段32/2、第二阶段10/3；save_name=Swin-ViT-B-32，第二阶段初始化指向相应第一阶段best权重。下方两项快照已刷新；训练器与评测Agent未修改。
+
+2026-10-22 增量更新：评测支持 `--eval_tag` 和 `--action_horizon`，新增任务切换时重置模型队列的 `evaluation_calvin_task_reset.py`。评测参数及重放方式见根目录 README。
+
+下方是 2026-10-20 生成、随后部分更新的源码定位快照，数量与哈希不是本次工作区重新全量扫描结果；已移除此次删除文档及原已不存在 TODO 的索引行。工程上下文见 [PROJECT_MEMORY.md](PROJECT_MEMORY.md)。
 
 ## 扫描概况
 
@@ -12,6 +20,12 @@
 
 | 文件 | 行数 | SHA256 前缀 | 定义/配置线索 |
 | --- | ---: | --- | --- |
+| `tests/test_evaluation_action_horizon.py` | 82 | `d87645a1be1d` | ActionHorizonTests@17 |
+| `tests/test_evaluation_task_reset.py` | 184 | `0235c82d3c89` | CounterEnv@17; Oracle@32; prepared_agent@42; TaskResetTests@52 |
+| `evaluation_calvin_task_reset.py` | 92 | `526fc1a4583f` | eval_one_epoch_calvin@24; evaluate_policy@30; evaluate_policy_parallel@35; evaluate_sequence@40; rollout@45; _eval_cache_meta@51; main@56 |
+| `tests/check_calvin_reproducibility.py` | 103 | `122b962bb304` | main@17; compare_traces@90 |
+| `tests/test_evaluation_reproducibility.py` | 159 | `195ab2b19662` | Fusion@20; Denoiser@25; small_agent@30; observation@52; EvaluationReproducibilityTests@59 |
+| `evaluation_runtime.py` | 185 | `71935fb97998` | sequence_seed@25; validate_rollout_protocol@30; configure_determinism@35; make_env@54; reset_environment@61; SequenceTrace@88; rollout@131; evaluate_sequence@168 |
 | `benchmark_agent.py` | 78 | `56ef2086b458` | make_dummy_obs@8; benchmark_agent@30 |
 | `calvin_agent/__init__.py` | 10 | `525913e5a04f` | 包初始化/模块级代码 |
 | `calvin_agent/datasets/__init__.py` | 0 | `e3b0c44298fc` | 包初始化/模块级代码 |
@@ -219,11 +233,11 @@
 | `docs/_extracted/page_005.txt` | 96 | `c13c29c98e17` | 文档提取文本 |
 | `docs/_extracted/page_006.txt` | 128 | `cfff0cac6baa` | 文档提取文本 |
 | `docs/郜文豪-开题报告_extracted.txt` | 444 | `8faa029c6ddc` | 文档提取文本 |
-| `eval_calvin_with_time.py` | 321 | `1a5ea3493f15` | make_env@30; StepTimer@36 (__init__, tic, toc, summary); ResourceMonitor@82 (__init__, start, stop, _run, _summ, summary); eval_one_epoch_calvin@148; evaluate_policy@164; evaluate_sequence@228; print_task_statistics@250; rollout@257 |
-| `eval_worker.py` | 132 | `663a9f8d166a` | make_env@31; rollout_worker@36; env_worker@83 |
-| `evaluation_calvin.py` | 571 | `f8381d98a5ca` | StepTimer@46 (__init__, tic, toc, summary); make_env@83; eval_one_epoch_calvin@92; evaluate_policy@142; _load_or_cache_sequences@207; _eval_cache_meta@224; _eval_cache_path@234; _summarize@245; _load_eval_cache@257; _save_eval_cache@283; _fresh_model_slot@300; _load_model_slot@318; _save_model_slot@323; _accumulate_task_stats@328; _success_description@342; evaluate_policy_parallel@352; evaluate_sequence@464; print_task_statistics@485; rollout@491 |
+| `eval_calvin_with_time.py` | 326 | `3ef24cc73746` | make_env@30; StepTimer@36; ResourceMonitor@82; eval_one_epoch_calvin@148; evaluate_policy@166; evaluate_sequence@230; print_task_statistics@252; rollout@259 |
+| `eval_worker.py` | 61 | `2ff62288111b` | RemotePolicy@16; env_worker@29 |
+| `evaluation_calvin.py` | 599 | `451b0d0faefa` | StepTimer@39; eval_one_epoch_calvin@76; evaluate_policy@153; _load_or_cache_sequences@226; _eval_cache_meta@247; _eval_cache_path@277; _summarize@289; _load_eval_cache@301; _save_eval_cache@327; _fresh_model_slot@344; _load_model_slot@362; _save_model_slot@367; _reset_model_slot@372; _accumulate_task_stats@379; _success_description@393; evaluate_policy_parallel@403; evaluate_sequence@528; print_task_statistics@536; rollout@542 |
 | `preprocessing_val_language.py` | 102 | `be1c1e8a3b1e` | preprocessing_val_languages_bert@6; preprocessing_val_languages_clip@32 |
-| `README.md` | 290 | `88725abc1d6d` | RoboBERT; 当前代码结构; 三个核心入口; `SwinModel/runners/train.py`; `evaluation_calvin.py`; `eval_calvin_with_time.py`; 环境准备; 数据准备; 模型权重; 训练; 第一阶段; 第二阶段; 评测; 标准评测; 延迟和资源评测; 训练恢复; 实验结果; CALVIN ABCD -> D; CALVIN ABC -> D; 可视化 |
+| `README.md` | 338 | `75811b9872e1` | RoboBERT; 当前代码结构; 三个核心入口; `SwinModel/runners/train.py`; `evaluation_calvin.py`; `eval_calvin_with_time.py`; 环境准备; 数据准备; 模型权重; 训练; 第一阶段; 第二阶段; 评测; 标准评测; 评测复现与并行环境; 每个子任务 reset 的评测入口; 延迟和资源评测; 训练恢复; 实验结果; CALVIN ABCD -> D; CALVIN ABC -> D; 可视化 |
 | `requirements.txt` | 34 | `3fa730a510d0` | 依赖清单 |
 | `RESEARCH_LOG.md` | 1471 | `5d803a5700ae` | SwinRobo 科研记录（编年体·图解版）; 目录; 阶段 0：RoboBERT Baseline 导入（2025-03-19）; 改动 0-1：总体架构——"语言查视觉"的融合器; 改动 0-2：语言管线——BERT 序列特征 + PerceiverResampler 压缩; 改动 0-3：动作头——ConditionalUnet1D + FiLM 条件注入; 改动 0-4：训练配置; 结果; 阶段 1：语言编码 BERT → XLNet（2025-04-03）——失败; 改动 1-1：语言塔整体替换为 XLN |
 | `sparate_action_data.py` | 57 | `27e3a48f330b` | separate_data@5 |
@@ -232,9 +246,9 @@
 | `SwinModel/configs/train/ABC_Swin_MultiModlity_first.yaml` | 31 | `41162c3eb275` | training_mode="first"; dataset_name="D_D"; batch_size=128; num_workers=16; diffusion_model="Swin"; fusion_mode="gated_cross_attention"; pred_horizon=16; obs_horizon=2; num_epochs=20 |
 | `SwinModel/configs/train/ABC_Swin_MultiModlity_second.yaml` | 31 | `1957c55a8d06` | training_mode="second"; dataset_name="D_D"; batch_size=64; num_workers=8; diffusion_model="Swin"; fusion_mode="gated_cross_attention"; pred_horizon=16; obs_horizon=2; num_epochs=20; checkpoint="./ckpt/Swin_gated_cross_attention/best_model-first-D_D-Swin.pt" |
 | `SwinModel/configs/train/D_Swin_MultiModlity_first.yaml` | 25 | `ca99639d5b6a` | training_mode="first"; dataset_name="D_D"; batch_size=32; num_workers=2; diffusion_model="Swin"; fusion_mode="gated_cross_attention"; pred_horizon=16; obs_horizon=2; num_epochs=10 |
-| `SwinModel/configs/train/D_Swin_MultiModlity_first_ViT32.yaml` | 25 | `7627ea407ef7` | training_mode="first"; dataset_name="D_D"; batch_size=64; num_workers=12; diffusion_model="Swin"; fusion_mode="gated_cross_attention"; pred_horizon=16; obs_horizon=4; num_epochs=10 |
+| `SwinModel/configs/train/D_Swin_MultiModlity_first_ViT32.yaml` | 25 | `b64b57b86a74` | training_mode="first"; dataset_name="D_D"; batch_size=32; num_workers=2; diffusion_model="Swin"; fusion_mode="gated_cross_attention"; pred_horizon=16; obs_horizon=2; num_epochs=15; save_name="Swin-ViT-B-32" |
 | `SwinModel/configs/train/D_Swin_MultiModlity_second.yaml` | 24 | `2222e977af92` | training_mode="second"; dataset_name="D_D"; batch_size=10; num_workers=3; diffusion_model="Swin"; fusion_mode="gated_cross_attention"; pred_horizon=16; obs_horizon=2; num_epochs=15; checkpoint="./ckpt/Swin_gated_cross_attention/best_model-first-D_D-Swin.pt" |
-| `SwinModel/configs/train/D_Swin_MultiModlity_second_ViT32.yaml` | 24 | `b45ee8c6a76f` | training_mode="second"; dataset_name="D_D"; batch_size=16; num_workers=8; diffusion_model="Swin"; fusion_mode="gated_cross_attention"; pred_horizon=16; obs_horizon=4; num_epochs=10; checkpoint="./ckpt/Swin_gated_cross_attention/best_model-first-D_D-ViT-32-4.pt" |
+| `SwinModel/configs/train/D_Swin_MultiModlity_second_ViT32.yaml` | 24 | `3daac7f14329` | training_mode="second"; dataset_name="D_D"; batch_size=10; num_workers=3; diffusion_model="Swin"; fusion_mode="gated_cross_attention"; pred_horizon=16; obs_horizon=2; num_epochs=15; save_name="Swin-ViT-B-32"; checkpoint="./ckpt/Swin_gated_cross_attention/best_model-first-D_D-Swin-ViT-B-32.pt" |
 | `SwinModel/datasets/__init__.py` | 0 | `e3b0c44298fc` | 包初始化/模块级代码 |
 | `SwinModel/datasets/calvin/__init__.py` | 0 | `e3b0c44298fc` | 包初始化/模块级代码 |
 | `SwinModel/datasets/calvin/data_check.py` | 70 | `ddac42724896` | load_indices@13; process_frame@18; main@52 |
@@ -253,7 +267,7 @@
 | `SwinModel/experiments/test.py` | 314 | `e6fe724f724d` | 包初始化/模块级代码 |
 | `SwinModel/experiments/VQEMA.py` | 202 | `ced4e9d55601` | VectorQuantizerEMA@5 (__init__, forward, decode); MaskBitActionHeadEMA@101 (__init__, forward, decode_tokens, generate) |
 | `SwinModel/inference/__init__.py` | 0 | `e3b0c44298fc` | 包初始化/模块级代码 |
-| `SwinModel/inference/transformer_agent.py` | 389 | `4fd5e4ac2af4` | GPTAgent@27 (__init__, precompute_text_features, step, reset); AgentDebug@368 (__init__, step, reset); ActorDebug@383 (__init__); TokenizerDebug@387 (__init__) |
+| `SwinModel/inference/transformer_agent.py` | 406 | `26c678f35d71` | GPTAgent@27; AgentDebug@385; ActorDebug@400; TokenizerDebug@404 |
 | `SwinModel/inference/transformer_agent_DPM.py` | 231 | `159ee552dae7` | GPTAgent@24 (__init__, step, reset); AgentDebug@209 (__init__, step, reset); ActorDebug@224 (__init__); TokenizerDebug@229 (__init__) |
 | `SwinModel/legacy/__init__.py` | 0 | `e3b0c44298fc` | 包初始化/模块级代码 |
 | `SwinModel/legacy/my_train_fp16.py` | 367 | `0f2fa69af8a2` | train@27 |
@@ -279,10 +293,8 @@
 | `SwinModel/models/fusion/ModalityFusioner.py` | 372 | `2e65557424a6` | resolve_fusion_mode@23; ModalityFusioner@37 (__init__, configure_vision_encoder_trainability, _make_attention, _encode_visual_tokens, _cross_attention, _fuse_visual_tokens, forward); LanguageConnecter@260 (__init__, forward); DiffusionActionModel@282 (__init__, forward) |
 | `SwinModel/run_train.bat` | 19 | `170fb2634942` | 训练启动脚本 |
 | `SwinModel/runners/__init__.py` | 0 | `e3b0c44298fc` | 包初始化/模块级代码 |
-| `SwinModel/runners/train.py` | 447 | `a7b5634d0121` | save_rng_state@37; load_rng_state@48; train@60 |
+| `SwinModel/runners/train.py` | 450 | `40755a98e38a` | save_rng_state@37; load_rng_state@48; train@60 |
 | `SwinModel/train.sh` | 13 | `2121d13631fd` | 训练启动脚本 |
-| `TODO.md` | 210 | `10132f97b2e8` | 模型; 1. 扩散阶段感知的动态模态路由; 2. 几何对齐的双相机融合; 3. 结构化 7D 动作生成; 4. 动作-未来视觉一致性; GUI; 数据集扩展（摆脱对 CALVIN 的单一依赖）; 候选数据集版图; 候选对照表; 与 SwinRobo 的对接映射（以 LeRobot 为例）; 建议路线 |
-| `TODO_第三创新点.md` | 125 | `7749717e0cb6` | TODO：第三创新点候选方向; 优先级总览; 查新结果：各方向相关文献; 方向 1：扩散阶段感知的动态模态路由; 方向 2：几何对齐的双相机 RGB-D 融合; 方向 3：结构化 7D 动作生成; 方向 4：动作-未来视觉一致性训练; 已被占的其他"看似还有空"的方向（附带查证）; 剩余可选方向（相对最空，但需二次查新）; N1（推荐）：去噪时间步 × 语言意图 的联合逐层路由; N2：窗口注意力的跨 chunk 多尺度时序一致性; N3：长时程失败的归因诊断框架（分析型贡献）; 决策建议（2026-10-19 查 |
 
 ## 文档原件与非源码产物
 

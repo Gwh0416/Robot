@@ -1,5 +1,8 @@
 # RoboBERT
 
+
+第三创新点资料（2026-11-20 整理）：[已做验证与结果总记录](第三创新点研究方案/01_历史验证与结果总记录.md) · [当前方案：先验证候选动作评分](第三创新点研究方案/02_当前方案_先验证候选动作评分.md)。旧运行中间文件已清理，紧凑结果与基线位于该目录的 `留存数据/`；原实验代码保留参考。当前新评分模块尚未实现，前两项论文模型保持原样。
+
 RoboBERT 是一个面向 CALVIN 长时序机器人操作任务的端到端多模态策略框架。模型接收静态相机、夹爪相机、深度图和自然语言指令，通过多模态融合网络生成扩散策略的条件表示，再预测连续机器人动作。
 
 项目采用两阶段训练：
@@ -229,6 +232,65 @@ python evaluation_calvin.py \
   --ckpt_path SwinModel/ckpt_D_D/best_model-second-D_D-Swin.pt \
   --speed_factor 1.0
 ```
+
+### 评测复现与并行环境
+
+两个标准评测入口都支持用 `--eval_tag` 指定结果文件备注，例如：
+
+```bash
+python evaluation_calvin.py --no_gui --num_workers 2 --action_horizon 11 --eval_tag 11-1000 --seed 0 --auto_start
+```
+
+上述命令默认评测1000条；`--eval_tag` 只改变文件名备注，实际动作执行长度和序列数由 `--action_horizon`、`--num_sequences` 决定。续跑时使用相同备注；省略备注时保留各入口原来的默认命名。
+
+标准评测现采用确定性协议 v2：在相同硬件、依赖和渲染模式下，固定 `--seed`，每条序列使用 `seed + 全局序列编号` 的独立扩散随机数流。单环境与多环境共用 rollout，并在每条序列开始时重建 Bullet 场景，清除物理、按钮和 IK 历史状态。多 worker 仍是并行仿真、主进程串行 GPU 推理。
+
+```bash
+python evaluation_calvin.py --no_gui --num_workers 4 --seed 0 --auto_start
+```
+
+同一配置下中断后直接重跑即可续评，也可以更换 `--num_workers`。缓存包含协议版本、权重 SHA256、序列集、种子、实际 `action_horizon`、评测步数等身份信息；v2 使用独立文件名，保留旧结果。新协议不保证重现旧版本的一次随机采样成绩。严格确定性计算及每序列重建场景会增加耗时。
+
+核对 worker 数是否改变轨迹，可运行实际权重与环境的小规模检查：
+
+```bash
+python tests/check_calvin_reproducibility.py --num_sequences 4 --ep_len 24
+python -m unittest discover -s tests -p test_evaluation_reproducibility.py -v
+```
+
+第一条命令在新的 `eval_results/repro_check_时间戳/` 中保存 1/2/4 worker 与部分序列续跑的结果及逐步观测/动作指纹，要求完全一致。24 步只是链路检查，不是标准成功率评测；标准协议仍为 1000 条序列、每子任务最多 360 步。正式运行也可通过 `--trace_dir 目录` 留存指纹，`--skip_benchmark` 跳过前置延迟基准，不影响正式序列的随机数流。
+
+### 每个子任务 reset 的评测入口
+
+```bash
+python evaluation_calvin_task_reset.py --no_gui --num_workers 2 --action_horizon 9 --seed 0 --auto_start
+```
+
+这个新入口只对齐 CALVIN 默认 evaluator 的两项执行行为：每个子任务开始时清理模型的观测历史和剩余动作；所有任务（包括滑门）判定成功后立即进入下一项，取消滑门额外10步。子任务之间保留仿真环境状态，不重新设置随机种子，序列专属扩散 Generator 持续推进。
+
+语言条件按当前项目约定保留任务 ID 编码；每序列重建 Bullet 世界、独立随机数、多 worker 状态隔离和断点续评也继续使用。该入口不等于把所有细节替换成官方 CALVIN evaluator。动作执行长度通过 `--action_horizon` 指定，例如 `--action_horizon 8` 或 `--action_horizon 10`，无需修改 Agent 源码；省略时默认9。当前预测16步、观测2步，有效范围为1到15；这是一次规划后连续执行的动作数，扩散去噪步数仍为10。
+
+旧入口 `evaluation_calvin.py`、性能入口 `eval_calvin_with_time.py` 和复现检查脚本也支持 `--action_horizon`。标准评测两个入口的缓存按实际执行长度隔离，更换该参数会使用对应配置的独立结果，不会混用其他长度的续跑结果。
+
+默认仍是1000条序列、每子任务360步，支持原来的 `--num_sequences`、`--ep_len`、`--skip_benchmark`、`--trace_dir` 等选项；另可用 `--eval_tag 名称` 设置结果备注，备注仅用于命名，不控制动作执行长度。新结果文件名含 `task-reset`，meta 记录 `rollout_protocol=calvin_task_reset`、`model_reset=subtask`、`slider_extra_steps=0`、`language_condition=task_id`，与旧入口结果隔离。旧 `evaluation_calvin.py` 的默认 rollout 和已有缓存身份保持原样。
+
+验证新入口的单/多 worker 与续跑轨迹一致性：
+
+```bash
+python tests/check_calvin_reproducibility.py --task_reset --num_sequences 4 --ep_len 48
+python -m unittest discover -s tests -p "test_evaluation*.py" -v
+```
+
+### 失败过程与动作块诊断
+
+旧 `--trace_dir` 保存的是观测/动作指纹。需要视频和重规划位置时，使用独立入口按原全局编号重放少量已评测序列：
+
+```bash
+python diagnose_calvin.py --source_result eval_results/16-log/Swin_gated_cross_attention-D_D-12-1000-v2-e3e1ae94e6e2.json --list_only
+python diagnose_calvin.py --source_result eval_results/16-log/Swin_gated_cross_attention-D_D-12-1000-v2-e3e1ae94e6e2.json --failure_count 5 --success_count 2
+```
+
+第一条只列出案例；第二条沿用源结果中的权重、执行长度、序列集与seed，单环境保存视频、完整动作计划、逐步状态和任务事件到新的 `eval_results/diagnostics_时间戳/`，不改原缓存。可通过 `--sequence_indices 0,6,7` 指定源结果中的全局编号，`--no_video`只记录数值。先找到视频中最早可见的失败迹象，再查对应动作块位置；超时最后一步不能直接作为失败起点。用法、滑门特殊执行顺序和判断边界见 [历史验证与诊断记录](第三创新点研究方案/01_历史验证与结果总记录.md)。
 
 ### 延迟和资源评测
 

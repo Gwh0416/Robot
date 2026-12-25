@@ -151,11 +151,17 @@ def eval_one_epoch_calvin(
     calvin_conf_path,
     speed_factor,
     fusion_mode=None,
+    action_horizon=None,
+    horizon_options=None,
+    vision_encoder=None,
 ):
     env = make_env(dataset_path)
 
     from SwinModel.inference.transformer_agent import GPTAgent
-    agent_model = GPTAgent(checkpoint, speed_factor, fusion_mode=fusion_mode)
+    agent_model = GPTAgent(checkpoint, speed_factor, fusion_mode=fusion_mode,
+                           action_horizon=action_horizon, horizon_options=horizon_options,
+                           vision_encoder=vision_encoder)
+    print(f"[eval] vision={agent_model.vision_encoder_name}, horizon={agent_model.horizon_config.to_dict()}")
 
     results = evaluate_policy(agent_model, env, calvin_conf_path)
     return results
@@ -283,10 +289,15 @@ def rollout(env, model, task_oracle, subtask, val_annotations, timer: StepTimer)
 
 
 if __name__ == "__main__":
+    from SwinModel.inference.horizon_config import add_horizon_arguments, horizon_overrides
     parser = argparse.ArgumentParser(description='calvin eval + e2e latency/memory profiling')
+    add_horizon_arguments(parser)
+    parser.add_argument('--vision_encoder', choices=('ViT-B-16', 'ViT-B-32'), default=None)
     parser.add_argument('--ckpt_path', type=str,
                         default=r"SwinModel\ckpt\Swin_gated_cross_attention\best_model-second-D_D-Swin.pt")
     parser.add_argument('--speed_factor', type=float, default=1.0)
+    parser.add_argument('--action_horizon', type=int, default=None,
+                        help='fixed执行长度；auto下为异常回退长度。省略时使用 GPTAgent 默认值9')
     parser.add_argument('--num_sequences', type=int, default=100, help="how many sequences to evaluate")
     parser.add_argument('--ep_len', type=int, default=360, help="max env steps per subtask rollout")
     parser.add_argument('--monitor_interval', type=float, default=0.05, help="resource sampling interval (seconds)")
@@ -318,4 +329,6 @@ if __name__ == "__main__":
             calvin_conf_path,
             speed_factor,
             fusion_mode,
+            action_horizon=args.action_horizon,
+            horizon_options=horizon_overrides(args), vision_encoder=args.vision_encoder,
         )

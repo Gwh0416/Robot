@@ -2,11 +2,26 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
+.DS_Store
+/.vscode/
+/.codex-tmp/
+/.trae-html-share-packages/
 
 # 模型权重（体积大，不入库）
 SwinModel/clip_ckpt/
 SwinModel/ckpt/
 SwinModel/ckpt_*/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.joblib
+*.pkl
+*.bin
+*.pt.tmp
+*.pth.tmp
+*.joblib.tmp
 
 # 训练日志
 SwinModel/log/
@@ -18,9 +33,15 @@ dataset_wo_image/
 # 本地评测缓存与结果
 /eval_sequences_*.pt
 /eval_results/
+/experiments/**/runs/
+/experiments/**/node_runs/
+/第三创新点研究方案/留存数据/模型/
+/第三创新点研究方案/留存数据/历史验证数据.zip
+/第三创新点研究方案/留存数据/整理清单.json
 
 # 本地参考资料原件与提取缓存
 /docs/SwinRobo.pdf
+/docs/SwinRobo/
 /docs/郜文豪-开题报告.doc
 /docs/郜文豪-开题报告_extracted.txt
 /docs/_extracted/

@@ -30,6 +30,9 @@ from SwinModel.models.fusion.ModalityFusioner import (
     resolve_fusion_mode,
 )
 from SwinModel.models.common.my_utils import get_parameter_number, remove_prefix
+from SwinModel.inference.horizon_config import (
+    add_horizon_arguments, horizon_overrides, resolve_horizon_config,
+)
 
 torch.set_float32_matmul_precision('medium')
 
@@ -58,6 +61,8 @@ def load_rng_state(state):
 
 
 def train(args):
+    horizon_options = horizon_overrides(args)
+    horizon_config = resolve_horizon_config(overrides=horizon_options)
     # Fabric 初始化
     fabric = Fabric(accelerator=args.accelerator, precision=args.precision)
     fabric.seed_everything(args.seed)
@@ -110,6 +115,8 @@ def train(args):
         num_workers=args.num_workers,
         shuffle=args.shuffle,
         pin_memory=args.pin_memory,
+        # 每个 worker 仅预取一批，降低主机内存占用。
+        prefetch_factor=1 if args.num_workers > 0 else None,
     )
 
     # 模型构建
@@ -134,6 +141,7 @@ def train(args):
 
         if training_mode == "second" and args.continue_ckpt is None and args.checkpoint is not None:
             checkpoint = fabric.load(args.checkpoint)
+            horizon_config = resolve_horizon_config(checkpoint, horizon_options)
             resolve_fusion_mode(args.fusion_mode, checkpoint)
             model_state_dict = remove_prefix(checkpoint['model_state_dict'])
             msg0 = model.load_state_dict(model_state_dict, strict=False)
@@ -179,6 +187,7 @@ def train(args):
     if args.continue_ckpt is not None:
         print("loading checkpoint for resume training...")
         checkpoint = fabric.load(args.continue_ckpt)
+        horizon_config = resolve_horizon_config(checkpoint, horizon_options)
         resolve_fusion_mode(args.fusion_mode, checkpoint)
         model_state_dict = remove_prefix(checkpoint['model_state_dict'])
         missing_unexpected = model.load_state_dict(model_state_dict, strict=False)
@@ -240,12 +249,18 @@ def train(args):
                 num_workers=args.num_workers,
                 shuffle=False,
                 pin_memory=args.pin_memory,
+                prefetch_factor=1 if args.num_workers > 0 else None,
             )
             dataloader = fabric.setup_dataloaders(trimmed_loader)
             print(f"[INFO] Sampler-level skip: dataloader starts at sample {start_sample} "
                   f"(batch {start_batch_idx}), no loading overhead for skipped batches.")
 
     # 日志与模型保存目录（支持覆盖）
+    if horizon_config.mode == "autohorizon" and (
+        args.diffusion_model != "Swin" or args.pred_horizon != 16 or args.obs_horizon != 2
+    ):
+        raise ValueError("AutoHorizon-Swin evaluation requires Swin, pred_horizon=16, obs_horizon=2")
+    print(f"[execution settings] {horizon_config.to_dict()} (checkpoint metadata only; noise-MSE training)")
     # 运行目录以「扩散头_融合方式」命名，first/second 两阶段共用一个文件夹
     run_name = f"{args.diffusion_model}_{args.fusion_mode}"
     ckpt_folder_path = args.ckpt_root or os.path.join("./ckpt", run_name)
@@ -299,6 +314,9 @@ def train(args):
             'rng_state': save_rng_state(),
             'save_time': datetime.strftime(datetime.now(), '%Y-%m-%d %H:%M:%S'),
             'fusion_mode': args.fusion_mode,
+            'execution_horizon_config': horizon_config.to_dict(),
+            'policy_config': dict(vision_encoder=args.clip_vision_encoder_path,
+                                  pred_horizon=args.pred_horizon, obs_horizon=args.obs_horizon),
         }
         payload.update(scheduler_meta)
         return payload
@@ -382,6 +400,7 @@ def train(args):
 if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description='configurating the extraction specifications')
+    add_horizon_arguments(parser)
     parser.add_argument('--config', type=str, default=None, help="YAML config file path")  # 新增
 
     # 现有参数

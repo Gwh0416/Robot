@@ -21,25 +21,45 @@ from SwinModel.models.diffusion.DiT import ConditionalDiT1D
 from torch import nn
 import queue
 import copy
+from contextlib import nullcontext
+import logging
 from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
+from .horizon_config import resolve_horizon_config, resolve_vision_encoder
+from .autohorizon import AutoHorizonSelector
+
+logger = logging.getLogger(__name__)
 
 
 class GPTAgent(CalvinBaseModel):
-    def __init__(self, checkpoint, speed_factor, fusion_mode=None):
+    def __init__(self, checkpoint, speed_factor, fusion_mode=None, action_horizon=None,
+                 horizon_options=None, vision_encoder=None):
         super().__init__()
         #print("you are using deepyoloB agent")
         self.checkpoint = checkpoint
         self.actor = None
         self.fusion_mode = resolve_fusion_mode(fusion_mode, checkpoint)
+        self.horizon_config = resolve_horizon_config(checkpoint, horizon_options)
+        self.vision_encoder_name = resolve_vision_encoder(checkpoint, vision_encoder)
+        policy_config = checkpoint.get("policy_config", {})
+        if policy_config.get("pred_horizon", 16) != 16 or policy_config.get("obs_horizon", 2) != 2:
+            raise ValueError("GPTAgent currently supports pred_horizon=16 and obs_horizon=2")
+        self.horizon_selector = (AutoHorizonSelector(self.horizon_config)
+                                 if self.horizon_config.mode == "autohorizon" else None)
 
         pred_horizon = 16
         obs_horizon = 2
-        action_horizon = 9
+        if action_horizon is None:
+            action_horizon = 9
+        max_action_horizon = pred_horizon - obs_horizon + 1
+        if (isinstance(action_horizon, bool)
+                or not isinstance(action_horizon, (int, np.integer))
+                or not 1 <= action_horizon <= max_action_horizon):
+            raise ValueError(f"action_horizon 必须为 1 到 {max_action_horizon} 的整数")
         obs_dim = 768
         action_dim = 7
 
         self.obs_horizon = obs_horizon
-        self.action_horizon = action_horizon
+        self.action_horizon = int(action_horizon)
         self.pred_horizon = pred_horizon
         self.speed_factor = speed_factor
         self.device = torch.device("cuda", 0)
@@ -78,9 +98,15 @@ class GPTAgent(CalvinBaseModel):
         # )
 
         # create vision encoder
-        clip_vision_encoder_path: str = "ViT-B-16"
+        # clip_vision_encoder_path: str = "ViT-B-16"
+        # clip_model, _, image_processor = open_clip.create_model_and_transforms(
+        #     clip_vision_encoder_path, pretrained="./SwinModel/clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin"
+        # )
+
+        clip_vision_encoder_path = self.vision_encoder_name
         clip_model, _, image_processor = open_clip.create_model_and_transforms(
-            clip_vision_encoder_path, pretrained="./SwinModel/clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin"
+            clip_vision_encoder_path,
+            pretrained=f"./SwinModel/clip_ckpt/{clip_vision_encoder_path}/open_clip_pytorch_model.bin"
         )
         vision_encoder = clip_model.visual
         self.clip_model = clip_model.to(self.device)
@@ -89,7 +115,7 @@ class GPTAgent(CalvinBaseModel):
         clip_model_l_14, _, _ = open_clip.create_model_and_transforms(
             "ViT-L-14", pretrained="./SwinModel/clip_ckpt/ViT-L-14/open_clip_pytorch_model.bin"
         )
-        self.clip_model_l_14 = clip_model_l_14.to(self.device)
+        self.clip_model_l_14 = clip_model_l_14.to(self.device).eval()
         self.clip_tokenizer = open_clip.get_tokenizer("ViT-L-14")
         self.text_feat_cache = {}
 
@@ -213,6 +239,10 @@ class GPTAgent(CalvinBaseModel):
         self.depth_static_queue = queue.Queue()
         self.depth_gripper_queue = queue.Queue()
         self.action_output_num = 0
+        self.active_horizon = self.action_horizon
+        self.last_horizon_decision = None
+        self.last_step_info = None
+        self.chunk_id = -1
 
         self.val_annotations = None
 
@@ -221,6 +251,8 @@ class GPTAgent(CalvinBaseModel):
         self.depth_statics = torch.zeros(1, self.obs_horizon, 3, 224, 224).to(self.device)
         self.depth_grippers = torch.zeros(1, self.obs_horizon, 3, 224, 224).to(self.device)
         self.action = None
+        # Evaluation assigns a separate generator to each global sequence.
+        self.generator = None
 
         self.num_diffusion_iters = 10
         self.noise_scheduler = DDPMScheduler(
@@ -234,12 +266,19 @@ class GPTAgent(CalvinBaseModel):
     def precompute_text_features(self, languages):
         """预编码所有评测语言指令（与逐步动态编码结果完全一致），随后释放 ViT-L-14 显存（约 1.7GB）"""
         for lang in languages:
+            if lang in self.text_feat_cache:
+                continue
+            if self.clip_model_l_14 is None:
+                raise ValueError(f"Text encoder released; task was not precomputed: {lang}")
             tokens = self.clip_tokenizer([lang]).to(self.device)
             self.text_feat_cache[lang] = self.clip_model_l_14.encode_text(tokens)
-        del self.clip_model_l_14
         self.clip_model_l_14 = None
         torch.cuda.empty_cache()
 
+    def _initial_action_sample(self, obs, language, condition):
+        return torch.randn((1, self.pred_horizon, 7), device=self.device, generator=self.generator)
+
+    @torch.no_grad()
     def step(self, obs, language):
         rgb_static = self.image_processor(Image.fromarray(obs["rgb_obs"]['rgb_static'])).to(self.device)
         rgb_gripper = self.image_processor(Image.fromarray(obs["rgb_obs"]['rgb_gripper'])).to(self.device)
@@ -285,17 +324,23 @@ class GPTAgent(CalvinBaseModel):
             obs_cond = self.actor['modality_fusioner'](
                         self.rgb_statics, self.rgb_grippers, self.depth_statics, self.depth_grippers, language_x
                     )
-            naction = torch.randn((1, self.pred_horizon, 7), device=self.device)
+            naction = self._initial_action_sample(obs, language, obs_cond)
 
             self.noise_scheduler.set_timesteps(self.num_diffusion_iters)
+            if self.horizon_selector is not None:
+                self.horizon_selector.begin_chunk()
 
-            for k in self.noise_scheduler.timesteps:
+            for sampling_step, k in enumerate(self.noise_scheduler.timesteps, 1):
                     # predict noise
-                    noise_pred = self.actor['noise_pred_net'](
-                        sample=naction,
-                        timestep=k,
-                        global_cond=obs_cond
-                    )
+                    capture = (self.horizon_selector.capture(
+                        self.actor['noise_pred_net'], sampling_step, self.pred_horizon)
+                        if self.horizon_selector is not None else nullcontext())
+                    with capture:
+                        noise_pred = self.actor['noise_pred_net'](
+                            sample=naction,
+                            timestep=k,
+                            global_cond=obs_cond
+                        )
                     # noise_pred = self.actor['noise_pred_net'](
                     #     sample = naction,
                     #     timestep = k,
@@ -306,10 +351,26 @@ class GPTAgent(CalvinBaseModel):
                     naction = self.noise_scheduler.step(
                         model_output=noise_pred,
                         timestep=k,
-                        sample=naction
+                        sample=naction,
+                        generator=self.generator,
                     ).prev_sample
 
             self.action = naction[0]
+            self.active_horizon = self.action_horizon
+            decision = {"mode": self.horizon_config.mode, "fallback": False}
+            if self.horizon_selector is not None:
+                try:
+                    self.active_horizon, details = self.horizon_selector.select(self.obs_horizon - 1)
+                    decision.update(details)
+                except ValueError as exc:
+                    decision.update(fallback=True, reason=str(exc))
+                    logger.warning("AutoHorizon fallback: chunk=%d, fixed_horizon=%d, reason=%s",
+                                   self.chunk_id + 1, self.action_horizon, exc)
+            if not 1 <= self.active_horizon <= self.pred_horizon - self.obs_horizon + 1:
+                raise ValueError("Selector returned an out-of-range execution horizon")
+            self.chunk_id += 1
+            decision.update(selected_horizon=self.active_horizon, chunk_id=self.chunk_id)
+            self.last_horizon_decision = decision
             # # 生成语言特征
             # tokens = self.clip_tokenizer([language]).to(self.device)
             # text_feat = self.clip_model_l_14.encode_text(tokens)
@@ -343,12 +404,18 @@ class GPTAgent(CalvinBaseModel):
             #
             # self.action = naction[0]
         
-        action = self.action[self.action_output_num + self.obs_horizon - 1]
+        action = self.action[self.action_output_num + self.obs_horizon - 1].clone()
         if action[-1] > 0:
             action[-1] = 1
         else:
             action[-1] = -1
-        self.action_output_num = (self.action_output_num + 1) % self.action_horizon
+        self.last_step_info = dict(
+            chunk_id=self.chunk_id, chunk_step=self.action_output_num,
+            prediction_index=self.action_output_num + self.obs_horizon - 1,
+            selected_horizon=self.active_horizon, replanned=self.action_output_num == 0,
+            decision=self.last_horizon_decision if self.action_output_num == 0 else None,
+        )
+        self.action_output_num = (self.action_output_num + 1) % self.active_horizon
         self.rgb_static_queue.get()
         self.rgb_gripper_queue.get()
         self.depth_static_queue.get()
@@ -358,8 +425,17 @@ class GPTAgent(CalvinBaseModel):
 
         return action.cpu().numpy()
 
-    def reset(self):
+    def reset(self, seed=None):
         self.action_output_num = 0
+        self.action = None
+        self.active_horizon = self.action_horizon
+        self.last_horizon_decision = None
+        self.last_step_info = None
+        self.chunk_id = -1
+        if self.horizon_selector is not None:
+            self.horizon_selector.begin_chunk()
+        if seed is not None:
+            self.generator = torch.Generator(device=self.device).manual_seed(seed)
         self.rgb_static_queue.queue.clear()
         self.rgb_gripper_queue.queue.clear()
         self.depth_static_queue.queue.clear()

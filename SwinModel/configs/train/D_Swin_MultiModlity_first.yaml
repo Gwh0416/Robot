@@ -18,7 +18,7 @@ action_dim: 7
 clip_vision_encoder_path: "ViT-B-16"
 clip_pretrained_path: "./clip_ckpt/ViT-B-16/open_clip_pytorch_model.bin"
 
-num_epochs: 10
+num_epochs: 15
 
 save_name: "Swin"
 

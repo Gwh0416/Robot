@@ -1,0 +1,5 @@
+# 用途：忽略独立诊断实验的缓存、结果和Python运行产物。
+__pycache__/
+cache/
+results/
+traces/

@@ -5,20 +5,22 @@ seed: 416
 training_mode: "second"
 dataset_name: "D_D"
 batch_size: 16
-num_workers: 8
+num_workers: 6
 
 diffusion_model: "Swin"
 fusion_mode: "gated_cross_attention"
 pred_horizon: 16
-obs_horizon: 4
+obs_horizon: 2
 action_horizon: 7
 obs_dim: 768
 action_dim: 7
 clip_vision_encoder_path: "ViT-B-32"
 clip_pretrained_path: "./clip_ckpt/ViT-B-32/open_clip_pytorch_model.bin"
 
-num_epochs: 10
+num_epochs: 15
 
-save_name: "ViT-32-4"
+save_last_steps: 0
 
-checkpoint: "./ckpt/Swin_gated_cross_attention/best_model-first-D_D-ViT-32-4.pt"
+save_name: "Swin-ViT-B-32"
+
+checkpoint: "./ckpt/Swin_gated_cross_attention/best_model-first-D_D-Swin-ViT-B-32.pt"
