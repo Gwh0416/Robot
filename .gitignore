@@ -35,13 +35,26 @@ dataset_wo_image/
 /eval_results/
 /experiments/**/runs/
 /experiments/**/node_runs/
-/第三创新点研究方案/留存数据/模型/
-/第三创新点研究方案/留存数据/历史验证数据.zip
-/第三创新点研究方案/留存数据/整理清单.json
 
-# 本地参考资料原件与提取缓存
-/docs/SwinRobo.pdf
-/docs/SwinRobo/
-/docs/郜文豪-开题报告.doc
-/docs/郜文豪-开题报告_extracted.txt
-/docs/_extracted/
+# 项目文档、论文和展示素材仅保存在本地
+*.md
+*.markdown
+*.rst
+*.pdf
+*.doc
+*.docx
+*.ppt
+*.pptx
+*.tex
+*.bib
+/assets/
+**/docs/*
+!/docs/third_party/
+/docs/third_party/*
+!/docs/third_party/*LICENSE*
+!/docs/third_party/*NOTICE*
+
+# 研究记录和配套数据保留在本地，复核用的 Python 源码继续跟踪
+/第三创新点研究方案/**
+!/第三创新点研究方案/留存数据/
+!/第三创新点研究方案/留存数据/audit_motion_supervision.py
