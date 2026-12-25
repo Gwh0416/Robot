@@ -54,7 +54,5 @@ dataset_wo_image/
 !/docs/third_party/*LICENSE*
 !/docs/third_party/*NOTICE*
 
-# 研究记录和配套数据保留在本地，复核用的 Python 源码继续跟踪
-/第三创新点研究方案/**
-!/第三创新点研究方案/留存数据/
-!/第三创新点研究方案/留存数据/audit_motion_supervision.py
+# 整个研究方案目录仅保存在本地
+/第三创新点研究方案/
