@@ -55,6 +55,50 @@ class ObservationCacheTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             train.training_cache(self.training, "cache", False)
 
+    def test_copied_cache_is_read_only_and_portable(self):
+        prepare.prepare(self.training, 1)
+        manifest = self.folder / "manifest.json"
+        state = json.loads(manifest.read_bytes())
+        source = Path(cache.condition.__file__).read_bytes()
+        other_eol = b"\n" if b"\r\n" in source else b"\r\n"
+        with TemporaryDirectory() as tmp:
+            other_checkout = Path(tmp) / "condition.py"
+            other_checkout.write_bytes(source.replace(b"\r\n", b"\n").replace(b"\n", other_eol))
+            self.assertNotEqual(state["spec"]["encoder"], cache.sha256_file(other_checkout))
+            state["spec"].update(training=r"D:\CALVIN-data\task_ABC_D\training",
+                                 encoder=cache.sha256_file(other_checkout))
+            for key in ("numpy", "opencv", "pillow"):
+                state["spec"][key] += "+other"
+        manifest.write_bytes(json.dumps(state).encode())
+        original = manifest.read_bytes()
+        with patch.object(cache.condition, "encode_observation", side_effect=AssertionError("re-encoded")):
+            reader = train.training_cache(self.training, "cache", False)
+            images, (_, robot) = reader.read(11, True)
+            with np.load(self.training / "episode_0000011.npz") as raw:
+                np.testing.assert_array_equal(images["rgb_static"], raw["rgb_static"])
+            self.assertEqual(robot.shape, (25,))
+            del images, reader
+        self.assertEqual(manifest.read_bytes(), original)
+        # Do not build a mix of shards using a different environment.
+        with self.assertRaisesRegex(ValueError, "Incompatible"):
+            prepare.prepare(self.training, 1)
+
+    def test_copied_cache_still_checks_identity_and_layout(self):
+        prepare.prepare(self.training, 1)
+        manifest = self.folder / "manifest.json"
+        state = json.loads(manifest.read_bytes())
+        state["spec"]["training"] = "/other/task_ABC_D/training"
+        for field, value in (("training", "/other/task_D_D/training"),
+                             ("training", "/other/task_ABC_D/validation"),
+                             ("encoder", "changed"), ("annotations", "changed"),
+                             ("frame_ids", "changed"), ("layout", "changed"),
+                             ("record_bytes", 1), ("version", 2), ("smoke", True)):
+            with self.subTest(field=field, value=value):
+                invalid = dict(state, spec={**state["spec"], field: value})
+                manifest.write_bytes(json.dumps(invalid).encode())
+                with self.assertRaisesRegex(ValueError, "Mismatched fields: " + field):
+                    cache.FrameCache(self.training)
+
     def test_resumes_and_repairs_corruption(self):
         prepare.prepare(self.training, 1)
         first = cache.shard_path(self.folder, 0)

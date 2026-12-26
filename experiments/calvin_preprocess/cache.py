@@ -3,7 +3,7 @@
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import zlib
 
 import cv2
@@ -67,6 +67,26 @@ def cache_plan(training, smoke=False, annotations=None):
     return ids, spec
 
 
+def _read_mismatches(saved, current):
+    """Allow moving finished shards. Writers still require the exact build spec."""
+    changed = {key for key in saved.keys() & current.keys() if saved[key] != current[key]}
+    # These describe the machine that encoded the bytes. Reading the fixed
+    # layout does not re-run image conversion, resizing or state encoding.
+    changed.difference_update(("numpy", "opencv", "pillow"))
+    if "training" in changed and isinstance(saved["training"], str):
+        # Accept either slash style, but keep the task and split identity.
+        if PureWindowsPath(saved["training"]).parts[-2:] == PureWindowsPath(current["training"]).parts[-2:]:
+            changed.remove("training")
+    if "encoder" in changed:
+        # Version 1 stores the raw condition.py digest. Git may convert LF to
+        # CRLF on checkout, so accept both hashes of the same source.
+        source = Path(condition.__file__).read_bytes().replace(b"\r\n", b"\n")
+        if saved["encoder"] in (hashlib.sha256(source).hexdigest(),
+                                hashlib.sha256(source.replace(b"\n", b"\r\n")).hexdigest()):
+            changed.remove("encoder")
+    return sorted(changed | (saved.keys() ^ current.keys()))
+
+
 def shard_path(folder, number):
     return folder / f"frames-{number:05d}.bin"
 
@@ -106,9 +126,13 @@ class FrameCache:
         if not manifest.is_file():
             raise FileNotFoundError(f"Preprocessed data missing: {manifest}. Run experiments/calvin_preprocess/prepare.ps1 first.")
         data = json.loads(manifest.read_text(encoding="utf-8"))
+        if data.get("complete") is not True:
+            raise ValueError(f"Unfinished observation cache: {manifest}. Copy a completed cache or finish preprocessing.")
         ids, spec = cache_plan(training, smoke, annotations)
-        if data["spec"] != spec or not data["complete"]:
-            raise ValueError(f"Unfinished or incompatible observation cache: {self.folder}. Rerun preprocessing.")
+        mismatches = _read_mismatches(data["spec"], spec)
+        if mismatches:
+            raise ValueError(f"Found incompatible observation cache: {self.folder}. "
+                             f"Mismatched fields: {', '.join(mismatches)}. Check the dataset and cache versions.")
         for start in range(0, len(ids), SHARD_SIZE):
             path = shard_path(self.folder, start // SHARD_SIZE)
             expected = min(len(ids) - start, SHARD_SIZE) * RECORD.itemsize
